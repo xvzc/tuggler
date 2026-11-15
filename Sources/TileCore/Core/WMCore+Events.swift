@@ -11,6 +11,11 @@ extension WMCore {
     /// window system, so they need no check.
     func classify(_ info: WindowInfo) -> Classification {
         guard info.traits.role == "AXWindow" else { return .unmanaged }
+        // Ordinary windows cannot sit in the menu bar strip. A window entirely inside it is a helper such as
+        // the toolbar window a native fullscreen window creates; focusing it would enter that fullscreen space.
+        if let visible = state.managedMonitor?.monitor.visibleFrame, info.frame.maxY <= visible.minY + 1 {
+            return .ignored
+        }
         let outcome = config.rules.outcome(bundleID: info.bundleID, title: info.title)
         if outcome?.ignore == true { return .ignored }
         let isFloating = outcome?.float ?? Self.prefersFloating(info.traits)

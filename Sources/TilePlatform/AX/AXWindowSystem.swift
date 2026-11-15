@@ -170,7 +170,9 @@ public final class AXWindowSystem: WindowSystem {
     private static func debugDescription(_ event: WindowEvent) -> String {
         switch event {
         case .appLaunched(let app, let windows): "appLaunched pid=\(app.pid) windows=\(windows.map(\.id))"
-        case .windowCreated(let info): "windowCreated \(info.id) pid=\(info.pid)"
+        case .windowCreated(let info):
+            "windowCreated \(info.id) pid=\(info.pid) \(info.bundleID ?? "?") frame=\(info.frame) "
+                + "role=\(info.traits.role ?? "?") subrole=\(info.traits.subrole ?? "?")"
         case .windowTitleChanged(let id, _): "windowTitleChanged \(id)"
         default: String(describing: event)
         }

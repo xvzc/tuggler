@@ -36,6 +36,15 @@ import Testing
         #expect(Fixture.core().classify(Fixture.window(1, traits: traits)) == .managed(.floating, Fixture.ws1))
     }
 
+    /// Firefox creates a 33pt toolbar window at the top of the screen when it enters native fullscreen.
+    @Test func windowInsideTheMenuBarStripIsIgnored() {
+        var core = Fixture.core()
+        let strip = Rect(x: 0, y: 0, width: Fixture.visible.width, height: Fixture.visible.minY)
+        _ = core.handle(.windowCreated(Fixture.window(1, frame: strip, traits: Fixture.dialog)))
+        #expect(core.state.ignored.contains(1))
+        #expect(core.state.windows[1] == nil)
+    }
+
     @Test func ruleIgnoreWinsOverHeuristics() throws {
         let rule = Rule(appID: "com.example.app", title: nil, float: nil, ignore: true, workspace: nil)
         var core = Fixture.core(rules: [rule])
