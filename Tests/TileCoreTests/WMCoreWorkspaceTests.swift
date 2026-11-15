@@ -23,7 +23,7 @@ private func isClose(_ a: Rect?, _ b: Rect) -> Bool {
         let origin = Point(x: Fixture.visible.maxX - 1, y: Fixture.visible.minY)
         let record = HiddenWindowRecord(
             windowID: 1, pid: 100, bundleID: "com.example.app", parkedOrigin: origin, restoreFrame: Fixture.visible)
-        #expect(effects == [.persistHidden([record]), .setPosition(1, origin)])
+        #expect(effects == [.persistHidden([record]), .setPosition(1, origin), .focusNone])
         #expect(core.state.activeWorkspace == Fixture.ws2)
         #expect(core.state.focused == nil)
     }

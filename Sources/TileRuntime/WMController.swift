@@ -135,6 +135,7 @@ import TileCore
     /// overlay.
     private func apply(_ effects: [Effect]) {
         var ops: [WindowOp] = []
+        var focusesSelf = false
         for effect in effects {
             switch effect {
             case .persistHidden(let records):
@@ -150,6 +151,8 @@ import TileCore
                 if !isPaused { ops.append(.setPosition(id, point)) }
             case .focus(let id):
                 if !isPaused { ops.append(.focus(id)) }
+            case .focusNone:
+                if !isPaused { focusesSelf = true }
             case .preselPreview(let rect):
                 if !isPaused { overlay.showPresel(rect) }
             case .exec(let command):
@@ -160,6 +163,7 @@ import TileCore
         }
         // Persisting precedes the writes, so a crash never strands an unrecorded parked window.
         if !ops.isEmpty { windowSystem.perform(ops) }
+        if focusesSelf { windowSystem.focusSelf() }
     }
 
     private func restoreParkedWindows() {

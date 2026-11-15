@@ -43,6 +43,15 @@ public final class AXWindowSystem: WindowSystem {
         for (connection, connectionOps) in route(ops) { connection.enqueue(connectionOps) }
     }
 
+    /// Activating tile's own process through AX first: plain `activate()` may be refused under cooperative
+    /// activation.
+    public func focusSelf() {
+        let error = AXUIElementCreateApplication(ownPID).setBool(kAXFrontmostAttribute, true)
+        guard error != .success else { return }
+        axLog.warning("AX frontmost failed for tile itself (\(error.rawValue)); falling back to activate()")
+        NSApplication.shared.activate()
+    }
+
     @discardableResult
     public func performSync(_ ops: [WindowOp], deadline: Duration) -> Int {
         let completed = CompletionCounter()
@@ -131,7 +140,12 @@ public final class AXWindowSystem: WindowSystem {
             guard let app = Self.application(in: note), let self else { return }
             // Covers apps that became `.regular` after launch.
             if self.connections[app.processIdentifier] == nil, self.isObservable(app) { self.connect(app) }
-            self.connections[app.processIdentifier]?.reportFocusedWindow()
+            if let connection = self.connections[app.processIdentifier] {
+                connection.reportFocusedWindow()
+            } else {
+                // An app tile does not manage (including tile itself) is frontmost: no window has focus.
+                self.deliver(.windowFocused(nil))
+            }
         }
         observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
             guard let self else { return }

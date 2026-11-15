@@ -226,3 +226,14 @@ private struct Harness {
     #expect(statuses.first?.activeWorkspace == Harness.ws1)
     #expect(statuses.last?.activeWorkspace == Harness.ws3)
 }
+
+@MainActor
+@Test func focusNoneReachesWindowSystemUnlessPaused() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(harness.windowSystem.focusSelfCount == 1)
+
+    harness.controller.setPaused(true)
+    harness.controller.perform(.workspace(Harness.ws3))
+    #expect(harness.windowSystem.focusSelfCount == 1)
+}

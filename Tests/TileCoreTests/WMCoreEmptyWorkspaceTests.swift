@@ -1,0 +1,101 @@
+import Testing
+@testable import TileCore
+
+/// Window 1 (pid 100) on workspace 1 and window 2 (pid 200) on workspace 2; workspace 2 is active and
+/// window 2 is focused.
+private func parkedWindowCore() -> WMCore {
+    var core = Fixture.core(rules: [])
+    _ = core.settle(core.handle(.windowCreated(Fixture.window(1, pid: 100))))
+    _ = core.handle(.windowFocused(1))
+    _ = core.settle(core.perform(.workspace(Fixture.ws2)))
+    _ = core.settle(core.handle(.windowCreated(Fixture.window(2, pid: 200))))
+    _ = core.handle(.windowFocused(2))
+    return core
+}
+
+/// Workspace 2 emptied by quitting its only window's app, so the hold is active.
+private func holdingCore() -> WMCore {
+    var core = parkedWindowCore()
+    #expect(core.handle(.appTerminated(200)).contains(.focusNone))
+    return core
+}
+
+@Suite struct WMCoreEmptyWorkspaceTests {
+    @Test func closingTheLastWindowAsksForNoFocus() {
+        var core = parkedWindowCore()
+        let effects = core.handle(.windowDestroyed(2))
+        #expect(effects.contains(.focusNone))
+        #expect(core.state.focused == nil)
+    }
+
+    @Test func switchingToAnEmptyWorkspaceByCommandAsksForNoFocus() {
+        var core = parkedWindowCore()
+        let effects = core.perform(.workspace(Fixture.ws3))
+        #expect(effects.contains(.focusNone))
+        #expect(core.state.focused == nil)
+    }
+
+    @Test func sendingTheOnlyWindowAwayAsksForNoFocus() {
+        var core = parkedWindowCore()
+        let effects = core.perform(.sendToWorkspace(Fixture.ws3))
+        #expect(effects.contains(.focusNone))
+        #expect(core.state.focused == nil)
+    }
+
+    @Test func closingANonLastWindowFocusesTheSuccessor() {
+        var core = parkedWindowCore()
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 200))))
+        _ = core.handle(.windowFocused(3))
+        let effects = core.handle(.windowDestroyed(3))
+        #expect(effects.focused == [2])
+        #expect(!effects.contains(.focusNone))
+    }
+
+    @Test func focusOnAnotherWorkspaceIsRefusedWhileHolding() {
+        var core = holdingCore()
+        let effects = core.handle(.windowFocused(1))
+        #expect(effects == [.focusNone])
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(core.state.focused == nil)
+    }
+
+    @Test func repeatFromTheRefusedAppIsRefusedAgain() {
+        var core = holdingCore()
+        _ = core.handle(.windowFocused(1))
+        #expect(core.handle(.windowFocused(1)) == [.focusNone])
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+    }
+
+    @Test func focusFromAnotherAppAfterARefusalIsFollowed() {
+        var core = holdingCore()
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 300))))
+        _ = core.handle(.windowFocused(1))
+        _ = core.settle(core.handle(.windowFocused(3)))
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(core.state.focused == 3)
+        // The hold is gone: the first app is followed again.
+        _ = core.handle(.windowFocused(1))
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+
+    @Test func tileBecomingFrontmostClearsTheHold() {
+        var core = holdingCore()
+        _ = core.handle(.windowFocused(nil))
+        _ = core.handle(.windowFocused(1))
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+
+    @Test func aCommandClearsTheHold() {
+        var core = holdingCore()
+        _ = core.perform(.balance)
+        _ = core.handle(.windowFocused(1))
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+
+    @Test func aWindowAppearingOnTheActiveWorkspaceClearsTheHold() {
+        var core = holdingCore()
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 300))))
+        _ = core.handle(.windowFocused(1))
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+}

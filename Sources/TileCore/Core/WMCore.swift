@@ -30,11 +30,18 @@ public enum Effect: Equatable, Sendable {
     case setFrame(WindowID, Rect)
     case setPosition(WindowID, Point)  // park
     case focus(WindowID)
+    case focusNone  // no managed window should have focus; make tile itself frontmost
     case preselPreview(Rect?)
     case exec(String)
     case persistHidden([HiddenWindowRecord])
     case reloadConfig
     case log(level: LogLevel, String)
+}
+
+/// What `windowFocused` remembers while it refuses focus on an empty active workspace.
+struct EmptyWorkspaceHold: Sendable {
+    /// The app of the last refused window. A focus report for another app is the user's own choice.
+    var refusedPID: ProcessID?
 }
 
 public struct WMCore: Sendable {
@@ -66,6 +73,11 @@ public struct WMCore: Sendable {
     /// leaves the set when its workspace becomes active or when some window outside the set gets focus;
     /// from then on focusing it (e.g. Cmd+Tab) switches as usual.
     var openedInBackground: Set<WindowID> = []
+    /// Set while `.focusNone` has left the active workspace without a window to focus. It makes
+    /// `windowFocused` refuse the one stray activation macOS makes after the frontmost app quits (see
+    /// `EmptyWorkspaceHold`). Cleared by any command, a workspace switch, and focus reports that show the
+    /// user is somewhere else.
+    var emptyWorkspaceHold: EmptyWorkspaceHold?
 
     public init(config: CoreConfig, monitors: [Monitor]) {
         self.config = config
@@ -94,7 +106,8 @@ public struct WMCore: Sendable {
     }
 
     public mutating func perform(_ command: Command) -> [Effect] {
-        switch command {
+        emptyWorkspaceHold = nil
+        return switch command {
         case .workspace(let index): switchWorkspace(to: index, emitFocus: true)
         case .sendToWorkspace(let index): send(to: index)
         case .exec(let command): [.exec(command)]

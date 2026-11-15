@@ -21,6 +21,7 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         var core = twoWindowCore()
         _ = core.settle(core.handle(.windowNativeFullscreenChanged(2, true)))
         _ = core.settle(core.perform(.workspace(Fixture.ws2)))
+        _ = core.handle(.windowFocused(nil))  // tile took focus on the empty workspace
         // The focus report arrives while window 2 is still in its fullscreen space and cannot switch.
         _ = core.handle(.windowFocused(2))
         #expect(core.state.activeWorkspace == Fixture.ws2)
@@ -37,6 +38,7 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         var core = twoWindowCore()
         _ = core.settle(core.handle(.windowMinimized(2, true)))
         _ = core.settle(core.perform(.workspace(Fixture.ws2)))
+        _ = core.handle(.windowFocused(nil))  // tile took focus on the empty workspace
         if focusFirst {
             _ = core.settle(core.handle(.windowFocused(2)))
             _ = core.settle(core.handle(.windowMinimized(2, false)))

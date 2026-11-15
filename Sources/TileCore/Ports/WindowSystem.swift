@@ -24,5 +24,6 @@ public enum WindowOp: Equatable, Sendable {
     func currentMonitors() -> [Monitor]
     func currentWindows() -> [WindowInfo]                            // last known, for recovery
     func perform(_ ops: [WindowOp])                                  // non-blocking; coalesced per window
+    func focusSelf()                                                 // makes tile itself frontmost
     @discardableResult func performSync(_ ops: [WindowOp], deadline: Duration) -> Int  // completed count
 }

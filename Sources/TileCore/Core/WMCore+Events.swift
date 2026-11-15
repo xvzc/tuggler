@@ -70,6 +70,7 @@ extension WMCore {
         }
         state.windows[info.id] = window
         addToWorkspace(info.id, workspace)
+        if workspace == state.activeWorkspace { emptyWorkspaceHold = nil }
         if isNew && workspace != state.activeWorkspace { openedInBackground.insert(info.id) }
     }
 
@@ -87,16 +88,18 @@ extension WMCore {
     }
 
     /// Forgets the windows. When one of them had focus on the active workspace, the window taking over its
-    /// area gets focus.
+    /// area gets focus, or tile itself when none is left.
     private mutating func unmanage(_ ids: Set<WindowID>) -> [Effect] {
         let lostFocus = state.focused.flatMap { ids.contains($0) ? state.windows[$0] : nil }
         for id in ids.sorted() { unmanage(id) }
         var effects = reconcile()
-        if let lostFocus, let active = state.activeWorkspace, lostFocus.workspace == active,
-            let next = successor(in: active, vacating: lostFocus.lastRequested ?? lostFocus.lastObserved)
-        {
-            focusChanged(to: next)
-            effects.append(.focus(next))
+        if let lostFocus, let active = state.activeWorkspace, lostFocus.workspace == active {
+            if let next = successor(in: active, vacating: lostFocus.lastRequested ?? lostFocus.lastObserved) {
+                focusChanged(to: next)
+                effects.append(.focus(next))
+            } else {
+                effects.append(holdEmptyWorkspace())
+            }
         }
         return effects
     }
@@ -109,11 +112,24 @@ extension WMCore {
     }
 
     /// An external focus change to a window on an inactive workspace switches to that workspace, except for
-    /// a window still in `openedInBackground`: focus then goes back to the active workspace.
+    /// a window still in `openedInBackground`: focus then goes back to the active workspace. While an
+    /// empty active workspace is held, that window's focus is refused instead (tile takes focus again), and
+    /// only a window of another app than the refused one is followed.
     mutating func windowFocused(_ id: WindowID?) -> [Effect] {
         guard let id, let window = state.windows[id] else {
             state.focused = nil
+            emptyWorkspaceHold = nil
             return []
+        }
+        if var hold = emptyWorkspaceHold {
+            if window.workspace != state.activeWorkspace,
+                hold.refusedPID == nil || hold.refusedPID == window.info.pid
+            {
+                hold.refusedPID = window.info.pid
+                emptyWorkspaceHold = hold
+                return [.focusNone]
+            }
+            emptyWorkspaceHold = nil
         }
         if openedInBackground.contains(id) { return refocusActiveWorkspace() }
         openedInBackground.removeAll()

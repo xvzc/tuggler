@@ -6,6 +6,7 @@ import TileCore
     var onEvent: (@MainActor (WindowEvent) -> Void)?
     private(set) var startCount = 0
     private(set) var stopCount = 0
+    private(set) var focusSelfCount = 0
     /// Every non-blocking batch, in call order.
     private(set) var performed: [[WindowOp]] = []
     /// Every blocking batch with its deadline.
@@ -30,6 +31,7 @@ import TileCore
     func currentMonitors() -> [Monitor] { monitors }
     func currentWindows() -> [WindowInfo] { [] }
     func perform(_ ops: [WindowOp]) { performed.append(ops) }
+    func focusSelf() { focusSelfCount += 1 }
     func performSync(_ ops: [WindowOp], deadline: Duration) -> Int {
         performedSync.append((ops, deadline))
         return ops.count

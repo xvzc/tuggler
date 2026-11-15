@@ -9,16 +9,27 @@ extension WMCore {
             state.workspaces[index] != nil
         else { return [] }
         state.monitors[monitorID]?.activeWorkspace = index
+        emptyWorkspaceHold = nil
         openedInBackground = openedInBackground.filter { state.windows[$0]?.workspace != index }
         var effects = reconcile()
         let target = focusCandidate(in: index)
         state.focused = target
-        if emitFocus, let target { effects.append(.focus(target)) }
+        if emitFocus {
+            if let target { effects.append(.focus(target)) } else { effects.append(holdEmptyWorkspace()) }
+        }
         return effects
     }
 
+    /// Leaves nothing focused on the active workspace and asks for tile itself to be frontmost, so
+    /// keystrokes cannot reach a window parked on another workspace.
+    mutating func holdEmptyWorkspace() -> Effect {
+        state.focused = nil
+        emptyWorkspaceHold = EmptyWorkspaceHold()
+        return .focusNone
+    }
+
     /// Moves the focused window to `index` (parked there while it is inactive) and focuses the window that
-    /// takes over its place.
+    /// takes over its place (tile itself when none is left).
     mutating func send(to index: WorkspaceIndex) -> [Effect] {
         guard let id = state.focused, let window = state.windows[id], window.workspace != index,
             state.workspaces[index] != nil
@@ -33,9 +44,13 @@ extension WMCore {
             state.workspaces[index]?.lastFocusedTiled = id
         }
         var effects = reconcile()
-        if source == state.activeWorkspace, let next = successor(in: source, vacating: vacated) {
-            focusChanged(to: next)
-            effects.append(.focus(next))
+        if source == state.activeWorkspace {
+            if let next = successor(in: source, vacating: vacated) {
+                focusChanged(to: next)
+                effects.append(.focus(next))
+            } else {
+                effects.append(holdEmptyWorkspace())
+            }
         }
         return effects
     }
