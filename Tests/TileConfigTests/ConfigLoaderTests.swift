@@ -106,8 +106,8 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         let result = errors(
             """
             [keys]
-            "alt-nonsense" = "focus west"
-            "alt-h" = "focus sideways"
+            "alt-nonsense" = "movefocus west"
+            "alt-h" = "movefocus sideways"
             "alt-j" = 5
             """)
         #expect(result.map(\.path) == ["keys.alt-h", "keys.alt-j", "keys.alt-nonsense"])
@@ -117,8 +117,8 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         let result = errors(
             """
             [keys]
-            "alt-shift-h" = "focus west"
-            "shift-alt-h" = "focus east"
+            "alt-shift-h" = "movefocus west"
+            "shift-alt-h" = "movefocus east"
             """)
         #expect(result.count == 1)
         #expect(result.first?.path == "keys.shift-alt-h")
