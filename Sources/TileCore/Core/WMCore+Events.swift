@@ -18,10 +18,10 @@ extension WMCore {
         return .managed(isFloating ? .floating : .tiled, workspace)
     }
 
-    /// Dialogs, panels, fixed-size and modal windows float. Title bar buttons are not consulted: terminals
-    /// such as WezTerm, Alacritty and kitty hide them on ordinary resizable windows.
+    /// Dialogs, panels, fixed-size and modal windows float.
     static func prefersFloating(_ traits: WindowTraits) -> Bool {
-        traits.subrole != "AXStandardWindow" || !traits.isSizeSettable || traits.isModal
+        traits.subrole != "AXStandardWindow" || !traits.isSizeSettable
+            || (!traits.hasFullscreenButton && !traits.hasZoomButton) || traits.isModal
     }
 
     // MARK: - Events
