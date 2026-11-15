@@ -19,6 +19,7 @@ final class AppConnection: @unchecked Sendable {
     /// Receives the emitting connection so the receiver can drop events from a disconnected one.
     private let emit: @Sendable (AppConnection, WindowEvent) -> Void
     private let activateFallback: @Sendable (ProcessID) -> Void
+    private let onSetupFailed: @Sendable (AppConnection) -> Void
 
     // Written once on the connection thread before `ready` is signaled; read after waiting on it.
     private var runLoop: CFRunLoop!
@@ -39,11 +40,13 @@ final class AppConnection: @unchecked Sendable {
     init(
         app: AppInfo,
         emit: @escaping @Sendable (AppConnection, WindowEvent) -> Void,
-        activateFallback: @escaping @Sendable (ProcessID) -> Void
+        activateFallback: @escaping @Sendable (ProcessID) -> Void,
+        onSetupFailed: @escaping @Sendable (AppConnection) -> Void
     ) {
         self.app = app
         self.emit = emit
         self.activateFallback = activateFallback
+        self.onSetupFailed = onSetupFailed
     }
 
     // MARK: - Main-thread API (non-blocking, Sendable arguments only)
@@ -141,12 +144,15 @@ final class AppConnection: @unchecked Sendable {
             let infos = existing.compactMap(register)
             announced = true
             send(.appLaunched(app, windows: infos))
+            // Focus changes seen during retries were suppressed; report the current one now.
+            if appElement.bool(kAXFrontmostAttribute) == true { reportFocus() }
             return
         }
         if attempt < Self.setupRetryDelays.count {
             after(Self.setupRetryDelays[attempt]) { [self] in attemptSetup(attempt: attempt + 1) }
         } else {
             axLog.error("AX setup failed for pid \(self.app.pid) (\(self.app.bundleID ?? "?", privacy: .public))")
+            onSetupFailed(self)
         }
     }
 
@@ -241,7 +247,10 @@ final class AppConnection: @unchecked Sendable {
             send(.windowFocused(nil))
             return
         }
-        if let info = register(window) { send(.windowCreated(info)) }
+        if windows[id] == nil {
+            guard let info = register(window) else { return }
+            send(.windowCreated(info))
+        }
         send(.windowFocused(id))
     }
 

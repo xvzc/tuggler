@@ -90,6 +90,16 @@ public final class AXWindowSystem: WindowSystem {
             },
             activateFallback: { pid in
                 DispatchQueue.main.async { _ = NSRunningApplication(processIdentifier: pid)?.activate() }
+            },
+            onSetupFailed: { [weak self] connection in
+                // Release the thread and let the next activation reconnect.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.connections[connection.app.pid] === connection else { return }
+                        self.connections[connection.app.pid] = nil
+                        connection.stop()
+                    }
+                }
             }
         )
         connections[pid] = connection
