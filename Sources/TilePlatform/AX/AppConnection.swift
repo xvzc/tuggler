@@ -12,6 +12,8 @@ final class AppConnection: @unchecked Sendable {
     private static let messagingTimeout: Float = 1.0
     // Exponential backoff, ~30s in total: slow starters (Electron, Xcode, JetBrains) must still be managed.
     private static let setupRetryDelays: [TimeInterval] = [0.5, 1, 2, 4, 8, 15]
+    // A drag streams moved/resized notifications; report the frame once the stream pauses.
+    private static let frameChangeDebounce: TimeInterval = 0.15
     private static let attributeRetryDelay: TimeInterval = 0.05
     private static let attributeRetryCount = 2
 
@@ -30,6 +32,7 @@ final class AppConnection: @unchecked Sendable {
     private var observer: AXObserver?
     private var windows: [WindowID: AXUIElement] = [:]
     private var fullscreen: [WindowID: Bool] = [:]
+    private var frameChangeTimers: [WindowID: CFRunLoopTimer] = [:]
     private var pendingFrameOps: [WindowID: WindowOp] = [:]
     private var pendingFocus: WindowID?
     private var drainScheduled = false
@@ -79,6 +82,8 @@ final class AppConnection: @unchecked Sendable {
             }
             observer = nil
             windows.removeAll()
+            for timer in frameChangeTimers.values { CFRunLoopTimerInvalidate(timer) }
+            frameChangeTimers.removeAll()
             CFRunLoopStop(CFRunLoopGetCurrent())
         }
     }
@@ -130,10 +135,25 @@ final class AppConnection: @unchecked Sendable {
 
     private func send(_ event: WindowEvent) { emit(self, event) }
 
+    private func scheduleFrameChange(_ id: WindowID) {
+        cancelFrameChange(id)
+        frameChangeTimers[id] = after(Self.frameChangeDebounce) { [self] in
+            frameChangeTimers[id] = nil
+            guard !stopped, let frame = windows[id]?.frame else { return }
+            send(.windowFrameChanged(id, frame))
+        }
+    }
+
+    private func cancelFrameChange(_ id: WindowID) {
+        if let timer = frameChangeTimers.removeValue(forKey: id) { CFRunLoopTimerInvalidate(timer) }
+    }
+
     /// Connection thread only.
-    private func after(_ delay: TimeInterval, _ block: @escaping @Sendable () -> Void) {
+    @discardableResult
+    private func after(_ delay: TimeInterval, _ block: @escaping @Sendable () -> Void) -> CFRunLoopTimer {
         let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + delay, 0, 0, 0) { _ in block() }
         CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .defaultMode)
+        return timer!
     }
 
     // MARK: - Setup and enumeration (connection thread)
@@ -214,6 +234,7 @@ final class AppConnection: @unchecked Sendable {
             // The element is already dead, so its window ID cannot be read; match by identity.
             if let id = windows.first(where: { CFEqual($0.value, element) })?.key {
                 windows[id] = nil
+                cancelFrameChange(id)
                 fullscreen[id] = nil
                 pendingFrameOps[id] = nil
                 send(.windowDestroyed(id))
@@ -227,7 +248,7 @@ final class AppConnection: @unchecked Sendable {
             }
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
             guard let id = trackedID(element) else { return }
-            if let frame = element.frame { send(.windowFrameChanged(id, frame)) }
+            scheduleFrameChange(id)
             // There is no fullscreen notification; entering or leaving it resizes the window.
             let isFullscreen = element.bool(axFullScreenAttribute) ?? false
             if fullscreen[id] != isFullscreen {
