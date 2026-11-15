@@ -19,14 +19,34 @@ if [[ "$NAME" == "-" ]]; then
   exit 1
 fi
 
-if /usr/bin/security find-identity -p codesigning | grep -qF "\"$NAME\""; then
-  echo "Identity '$NAME' already exists; nothing to do."
+if /usr/bin/security find-identity -v -p codesigning | grep -qF "\"$NAME\""; then
+  echo "Identity '$NAME' already exists and is valid; nothing to do."
   exit 0
 fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 chmod 700 "$WORK"
+
+trust_and_verify() {
+  echo "Trusting the certificate for code signing (you will be asked for your password)..."
+  /usr/bin/security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem"
+
+  if ! /usr/bin/security find-identity -v -p codesigning | grep -qF "\"$NAME\""; then
+    echo "error: identity '$NAME' is not listed as a valid code-signing identity." >&2
+    exit 1
+  fi
+  echo "Code-signing identity '$NAME' is ready."
+}
+
+# A previous run may have imported the identity and then failed at the trust step: it is listed
+# without -v but is not valid. Only the trust step is missing then.
+if /usr/bin/security find-identity -p codesigning | grep -qF "\"$NAME\""; then
+  echo "Identity '$NAME' exists but is not trusted; re-running the trust step."
+  /usr/bin/security find-certificate -c "$NAME" -p "$KEYCHAIN" > "$WORK/cert.pem"
+  trust_and_verify
+  exit 0
+fi
 
 cat > "$WORK/openssl.cnf" <<EOF
 [req]
@@ -51,12 +71,5 @@ PW="$PW" /usr/bin/openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.
 # The passphrase is visible in the process list for the duration of this call only.
 /usr/bin/security import "$WORK/tile.p12" -k "$KEYCHAIN" -P "$PW" -T /usr/bin/codesign
 
-echo "Trusting the certificate for code signing (you will be asked for your password)..."
-/usr/bin/security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem"
-
 # The temp directory (with the private key) is removed by the EXIT trap.
-if ! /usr/bin/security find-identity -v -p codesigning | grep -qF "\"$NAME\""; then
-  echo "error: identity '$NAME' was imported but is not listed as a valid code-signing identity." >&2
-  exit 1
-fi
-echo "Created code-signing identity '$NAME'."
+trust_and_verify

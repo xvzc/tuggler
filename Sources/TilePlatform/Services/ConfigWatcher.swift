@@ -6,8 +6,8 @@ import Foundation
 /// Calls `onChange` (on a utility queue) when the content of the config file changes.
 ///
 /// Watches the parent directory and the file itself, so editors that rename-save, write in place
-/// or swap a symlink are all noticed. Nothing is created: while the directory is missing, it is
-/// polled every 5s until it appears.
+/// or swap a symlink are all noticed, as is a config directory that is a symlink being re-pointed.
+/// Nothing is created: while the directory is missing, it is polled every 5s until it appears.
 ///
 /// All mutable state is confined to `queue`.
 public final class ConfigWatcher: @unchecked Sendable {
@@ -21,6 +21,7 @@ public final class ConfigWatcher: @unchecked Sendable {
     private var started = false
     private var directorySource: DispatchSourceFileSystemObject?
     private var fileSource: DispatchSourceFileSystemObject?
+    private var watchedDirectoryPath: String?
     private var pollTimer: DispatchSourceTimer?
     private var pendingCheck: DispatchWorkItem?
     private var lastHash: SHA256.Digest?
@@ -52,11 +53,17 @@ public final class ConfigWatcher: @unchecked Sendable {
 
     private func attach() {
         guard started else { return }
-        guard watchDirectory() else {
-            startPollingForDirectory()
-            return
-        }
+        startPolling()
+        guard watchDirectory() else { return }
         watchFile()
+    }
+
+    private func detachSources() {
+        directorySource?.cancel()
+        directorySource = nil
+        fileSource?.cancel()
+        fileSource = nil
+        watchedDirectoryPath = nil
     }
 
     private func detach() {
@@ -64,10 +71,22 @@ public final class ConfigWatcher: @unchecked Sendable {
         pollTimer = nil
         pendingCheck?.cancel()
         pendingCheck = nil
-        directorySource?.cancel()
-        directorySource = nil
-        fileSource?.cancel()
-        fileSource = nil
+        detachSources()
+    }
+
+    /// The directory fd follows symlinks, so a config directory that is itself a symlink (for
+    /// example one managed by home-manager) keeps being watched at its old target after the link
+    /// is re-pointed. Re-attaches when the resolved path changed and returns whether it did.
+    private func reattachIfDirectoryMoved() -> Bool {
+        guard directorySource != nil, resolvedDirectoryPath() != watchedDirectoryPath else { return false }
+        detachSources()
+        attach()
+        scheduleCheck()
+        return true
+    }
+
+    private func resolvedDirectoryPath() -> String {
+        directoryURL.resolvingSymlinksInPath().path
     }
 
     /// Returns false when the directory does not exist (or cannot be opened).
@@ -80,17 +99,19 @@ public final class ConfigWatcher: @unchecked Sendable {
             guard let self, let source else { return }
             if source.data.contains(.delete) || source.data.contains(.rename) {
                 // The directory itself went away or was replaced: start over.
-                self.detach()
+                self.detachSources()
                 self.attach()
                 self.scheduleCheck()
                 return
             }
+            if self.reattachIfDirectoryMoved() { return }
             // An entry changed: the file may have been replaced or re-linked, so re-open it.
             self.watchFile()
             self.scheduleCheck()
         }
         source.setCancelHandler { close(descriptor) }
         directorySource = source
+        watchedDirectoryPath = resolvedDirectoryPath()
         source.resume()
         return true
     }
@@ -114,21 +135,21 @@ public final class ConfigWatcher: @unchecked Sendable {
         source.resume()
     }
 
-    private func startPollingForDirectory() {
+    /// Runs while started: waits for a missing directory to appear and notices a re-pointed
+    /// directory symlink, which produces no event on the old target.
+    private func startPolling() {
         guard pollTimer == nil else { return }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(
             deadline: .now() + Self.directoryPollInterval, repeating: Self.directoryPollInterval)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: self.directoryURL.path, isDirectory: &isDirectory),
-                isDirectory.boolValue
-            else { return }
-            self.pollTimer?.cancel()
-            self.pollTimer = nil
-            self.attach()
-            self.scheduleCheck()
+            if self.directorySource == nil {
+                self.attach()
+                if self.directorySource != nil { self.scheduleCheck() }
+            } else {
+                _ = self.reattachIfDirectoryMoved()
+            }
         }
         pollTimer = timer
         timer.resume()
