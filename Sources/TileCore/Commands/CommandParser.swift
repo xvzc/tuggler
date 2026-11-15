@@ -27,7 +27,7 @@ public enum CommandParser {
         }
         func workspace(_ word: String) throws(CommandParseError) -> WorkspaceIndex {
             guard let number = Int(word), let value = WorkspaceIndex(number) else {
-                throw fail("invalid workspace '\(word)' (expected 1-9)")
+                throw fail("invalid workspace '\(word)' (expected 1-10)")
             }
             return value
         }
@@ -88,10 +88,10 @@ public enum CommandParser {
             default: throw fail("invalid toggle target '\(args[0])' (expected float or fullscreen)")
             }
         case "workspace":
-            try requireArgCount(1...1, usage: "workspace <1-9>")
+            try requireArgCount(1...1, usage: "workspace <1-10>")
             return .workspace(try workspace(args[0]))
         case "send":
-            try requireArgCount(1...1, usage: "send <1-9>")
+            try requireArgCount(1...1, usage: "send <1-10>")
             return .sendToWorkspace(try workspace(args[0]))
         case "reload":
             try requireArgCount(0...0, usage: "reload")

@@ -40,7 +40,7 @@ import Testing
     "presel", "presel up", "presel east 0.05", "presel east 0.95", "presel east x", "presel east 0.3 1",
     "presel cancel now", "rotate", "rotate 45", "flip diagonal", "flip",
     "balance now", "toggle", "toggle maximize", "reload now",
-    "workspace 0", "workspace 10", "workspace x", "workspace", "send 0", "send 10",
+    "workspace 0", "workspace 11", "workspace x", "workspace", "send 0", "send 11",
     "exec", "exec   ",
 ])
 func commandRejectsBadInput(input: String) {

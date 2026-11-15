@@ -145,7 +145,7 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
 
             [[rule]]
             app_id = "a"
-            workspace = 10
+            workspace = 11
 
             [[rule]]
             app_id = 3

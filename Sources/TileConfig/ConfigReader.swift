@@ -139,7 +139,7 @@ struct ConfigReader {
             if let index = Int(exactly: value).flatMap(WorkspaceIndex.init) {
                 workspace = index
             } else {
-                fail("\(path).workspace", "must be between 1 and 9, got \(value)")
+                fail("\(path).workspace", "must be between 1 and 10, got \(value)")
             }
         }
 

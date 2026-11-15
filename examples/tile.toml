@@ -60,7 +60,7 @@ right = 8
 
 # Rules: evaluated in order at window creation; FIRST match wins.
 # Matchers (at least one): app_id (exact bundle id), title (ICU regex, unanchored).
-# Actions (at least one): float = true|false, ignore = true (exclusive with others), workspace = 1..9.
+# Actions (at least one): float = true|false, ignore = true (exclusive with others), workspace = 1..10.
 # Windows without zoom and fullscreen buttons float by default. Terminals that hide them
 # (e.g. WezTerm with window_decorations = "RESIZE") need float = false to tile.
 [[rule]]

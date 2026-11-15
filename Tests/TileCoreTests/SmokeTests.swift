@@ -1,8 +1,8 @@
 import Testing
 @testable import TileCore
 
-@Test func workspaceIndexAcceptsOnlyOneThroughNine() {
+@Test func workspaceIndexAcceptsOnlyOneThroughTen() {
     #expect(WorkspaceIndex(0) == nil)
-    #expect(WorkspaceIndex(10) == nil)
-    #expect(WorkspaceIndex.all.map(\.rawValue) == Array(1...9))
+    #expect(WorkspaceIndex(11) == nil)
+    #expect(WorkspaceIndex.all.map(\.rawValue) == Array(1...10))
 }
