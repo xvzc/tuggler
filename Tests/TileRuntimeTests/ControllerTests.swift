@@ -23,6 +23,7 @@ private struct Harness {
     let shell = FakeShell()
     let store: FakeHiddenStore
     let sink = FakeKeymapSink()
+    let clickGuardSink = FakeClickGuardSink()
     let controller: WMController
 
     static var config: TileConfig {
@@ -33,6 +34,7 @@ private struct Harness {
         store = FakeHiddenStore(records: records)
         controller = WMController(
             windowSystem: windowSystem, overlay: overlay, shell: shell, hiddenStore: store, keymapSink: sink,
+            clickGuardSink: clickGuardSink,
             config: Self.config, logger: { _, _ in })
     }
 
@@ -236,4 +238,23 @@ private struct Harness {
     harness.controller.setPaused(true)
     harness.controller.perform(.workspace(Harness.ws3))
     #expect(harness.windowSystem.focusSelfCount == 1)
+}
+
+@MainActor
+@Test func guardedRectsFollowParkingPauseAndSkipUnchangedSets() {
+    let harness = Harness.withThreeWindows()
+    #expect(harness.clickGuardSink.updates.last == [])
+    harness.controller.perform(.workspace(Harness.ws2))
+    let parked = harness.clickGuardSink.updates.last ?? []
+    #expect(parked.count == 3)
+    #expect(parked.allSatisfy { $0.width == 1 && $0.height == 1 })
+
+    let count = harness.clickGuardSink.updates.count
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(harness.clickGuardSink.updates.count == count)
+
+    harness.controller.setPaused(true)
+    #expect(harness.clickGuardSink.updates.last == [])
+    harness.controller.setPaused(false)
+    #expect(harness.clickGuardSink.updates.last == parked)
 }

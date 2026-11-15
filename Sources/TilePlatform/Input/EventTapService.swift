@@ -11,7 +11,7 @@ private let logger = Logger(subsystem: "io.github.xvzc.tile", category: "EventTa
 /// `tapDisabledByTimeout`. The callback only does an O(1) keymap lookup under a mutex and hands
 /// matched commands to the main thread.
 @MainActor
-public final class EventTapService: KeymapSink {
+public final class EventTapService: KeymapSink, ClickGuardSink {
     /// Called on the main actor for every matched keybinding.
     public var onCommand: (@MainActor (Command) -> Void)?
 
@@ -33,6 +33,10 @@ public final class EventTapService: KeymapSink {
             $0.keymap = keymap
             $0.enabled = enabled && keymap != nil
         }
+    }
+
+    public func update(guardedRects: [Rect]) {
+        context.state.withLock { $0.clickGuard.rects = guardedRects }
     }
 
     public var isRunning: Bool { thread != nil }
@@ -77,6 +81,7 @@ public final class EventTapService: KeymapSink {
             (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
+            | mouseEventTypes.reduce(0) { $0 | (1 << $1.rawValue) }
         let refcon = Unmanaged.passUnretained(context).toOpaque()
         guard
             let tap = CGEvent.tapCreate(
@@ -115,6 +120,11 @@ public final class EventTapService: KeymapSink {
     }
 }
 
+private let mouseEventTypes: [CGEventType] = [
+    .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+    .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+]
+
 private struct RunLoopSourceBox: @unchecked Sendable {
     let source: CFRunLoopSource
     let tap: CFMachPort
@@ -125,6 +135,8 @@ private struct TapState {
     var enabled = false
     /// Key codes whose keyDown was swallowed; their keyUp is swallowed too.
     var swallowedKeyUps: Set<UInt16> = []
+    /// Not gated by `enabled`: the rects are empty whenever the guard should not act.
+    var clickGuard = ClickGuard()
 }
 
 private struct TapHolder: @unchecked Sendable {
@@ -154,7 +166,10 @@ private final class TapContext: @unchecked Sendable {
     }
 
     func clearSwallowedKeyUps() {
-        state.withLock { $0.swallowedKeyUps.removeAll() }
+        state.withLock {
+            $0.swallowedKeyUps.removeAll()
+            $0.clickGuard.reset()
+        }
     }
 
     /// Cleared here rather than by the exiting thread so a later tap thread's run loop is never
@@ -194,11 +209,34 @@ private final class TapContext: @unchecked Sendable {
             return true
         case .keyUp:
             return state.withLock { $0.swallowedKeyUps.remove(keyCode) != nil }
+        case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,
+            .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged:
+            return handleMouse(type: type, location: event.location)
         default:
             return false
         }
     }
 
+    private func handleMouse(type: CGEventType, location: CGPoint) -> Bool {
+        let phase: MousePhase
+        let button: MouseButton
+        switch type {
+        case .leftMouseDown: (phase, button) = (.down, .left)
+        case .leftMouseDragged: (phase, button) = (.dragged, .left)
+        case .leftMouseUp: (phase, button) = (.up, .left)
+        case .rightMouseDown: (phase, button) = (.down, .right)
+        case .rightMouseDragged: (phase, button) = (.dragged, .right)
+        case .rightMouseUp: (phase, button) = (.up, .right)
+        case .otherMouseDown: (phase, button) = (.down, .other)
+        case .otherMouseDragged: (phase, button) = (.dragged, .other)
+        default: (phase, button) = (.up, .other)
+        }
+        let swallow = state.withLock {
+            $0.clickGuard.shouldSwallow(phase, button: button, at: Point(x: location.x, y: location.y))
+        }
+        if swallow && phase == .down { logger.info("Swallowed a click on a parked window") }
+        return swallow
+    }
 }
 
 private func tapCallback(

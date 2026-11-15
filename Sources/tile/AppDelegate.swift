@@ -65,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (config, startupError) = loadConfig()
         let controller = WMController(
             windowSystem: windowSystem, overlay: PreselOverlayWindow(), shell: ShellRunner(),
-            hiddenStore: HiddenStateStore(), keymapSink: eventTap, config: config,
+            hiddenStore: HiddenStateStore(), keymapSink: eventTap,
+            clickGuardSink: eventTap, config: config,
             logger: { level, message in Self.log(level, message) })
         self.windowSystem = windowSystem
         self.eventTap = eventTap

@@ -49,6 +49,23 @@ extension WMCore {
         return effects
     }
 
+    /// The on-screen parts of the parked windows, as screen rects. A window an app clamped further on screen
+    /// contributes its larger visible area.
+    public var parkedRevealRects: [Rect] {
+        guard let screen = state.managedMonitor?.monitor.frame else { return [] }
+        return state.windows.keys.sorted().compactMap { id -> Rect? in
+            guard let window = state.windows[id], case .parked(let origin, let restore) = window.visibility else {
+                return nil
+            }
+            let left = max(origin.x, screen.minX)
+            let top = max(origin.y, screen.minY)
+            let right = min(origin.x + restore.width, screen.maxX)
+            let bottom = min(origin.y + restore.height, screen.maxY)
+            guard right > left, bottom > top else { return nil }
+            return Rect(x: left, y: top, width: right - left, height: bottom - top)
+        }
+    }
+
     /// `.persistHidden` with the current parked set, or nothing when it did not change since the last one
     /// (unless `force`).
     mutating func persistHiddenEffects(force: Bool = false) -> [Effect] {

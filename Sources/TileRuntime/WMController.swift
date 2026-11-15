@@ -12,6 +12,7 @@ import TileCore
     private let shell: ShellRunning
     private let hiddenStore: HiddenStateStoring
     private let keymapSink: KeymapSink
+    private let clickGuardSink: ClickGuardSink
     private let logger: @Sendable (LogLevel, String) -> Void
 
     private var core: WMCore
@@ -19,6 +20,7 @@ import TileCore
     private var isPaused = false
     private var isShutDown = false
     private var lastStatus: ControllerStatus?
+    private var lastGuardedRects: [Rect]?
 
     /// Records of a previous run whose app has not reported its windows yet. Each app's records are used
     /// when its `.appLaunched` arrives.
@@ -38,7 +40,8 @@ import TileCore
 
     public init(
         windowSystem: WindowSystem, overlay: OverlayPresenting, shell: ShellRunning,
-        hiddenStore: HiddenStateStoring, keymapSink: KeymapSink, config: TileConfig,
+        hiddenStore: HiddenStateStoring, keymapSink: KeymapSink,
+        clickGuardSink: ClickGuardSink, config: TileConfig,
         logger: @escaping @Sendable (LogLevel, String) -> Void
     ) {
         self.windowSystem = windowSystem
@@ -46,6 +49,7 @@ import TileCore
         self.shell = shell
         self.hiddenStore = hiddenStore
         self.keymapSink = keymapSink
+        self.clickGuardSink = clickGuardSink
         self.logger = logger
         self.config = config
         core = WMCore(config: config.core, monitors: windowSystem.currentMonitors())
@@ -71,12 +75,14 @@ import TileCore
             break
         }
         apply(core.handle(event))
+        pushGuardedRects()
         notifyStatusIfChanged()
     }
 
     public func perform(_ command: Command) {
         guard !isShutDown else { return }
         apply(core.perform(command))
+        pushGuardedRects()
         notifyStatusIfChanged()
     }
 
@@ -89,6 +95,7 @@ import TileCore
             lastConfigError = nil
             pushKeymap()
             apply(core.apply(config: newConfig.core))
+            pushGuardedRects()
         case .failure(let errors):
             lastConfigError = errors
             logger(.warning, "config not applied: \(errors.errors.map(\.description).joined(separator: "; "))")
@@ -108,6 +115,7 @@ import TileCore
         } else {
             apply(core.apply(config: config.core))
         }
+        pushGuardedRects()
         notifyStatusIfChanged()
     }
 
@@ -118,6 +126,7 @@ import TileCore
         restoreParkedWindows()
         hiddenStore.clear()
         keymapSink.update(keymap: nil, enabled: false)
+        clickGuardSink.update(guardedRects: [])
     }
 
     // MARK: - Recovery
@@ -177,6 +186,14 @@ import TileCore
 
     private func pushKeymap() {
         keymapSink.update(keymap: isPaused ? nil : config.keymap, enabled: !isPaused)
+    }
+
+    /// Parked windows keep a sliver on screen; clicks there would focus them and pull the workspace along.
+    private func pushGuardedRects() {
+        let rects = isPaused ? [] : core.parkedRevealRects
+        guard rects != lastGuardedRects else { return }
+        lastGuardedRects = rects
+        clickGuardSink.update(guardedRects: rects)
     }
 
     private func notifyStatusIfChanged() {

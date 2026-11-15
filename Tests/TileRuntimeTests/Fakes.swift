@@ -70,3 +70,8 @@ import TileCore
     private(set) var updates: [(keymap: Keymap?, enabled: Bool)] = []
     func update(keymap: Keymap?, enabled: Bool) { updates.append((keymap, enabled)) }
 }
+
+@MainActor final class FakeClickGuardSink: ClickGuardSink {
+    private(set) var updates: [[Rect]] = []
+    func update(guardedRects: [Rect]) { updates.append(guardedRects) }
+}

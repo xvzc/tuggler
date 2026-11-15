@@ -26,6 +26,25 @@ import Testing
         #expect(effects.logs.first?.contains("com.example.clamps") == true)
     }
 
+    @Test func revealRectIsTheOnScreenCornerOfAParkedWindow() {
+        let core = parkedCore()
+        #expect(core.parkedRevealRects == [Rect(x: 0, y: Fixture.visible.maxY - 1, width: 1, height: 1)])
+    }
+
+    @Test func revealRectGrowsWhenAnAppClampsTheParkedWindow() {
+        var core = parkedCore()
+        let requested = Rect(origin: Self.parkedOrigin, size: Fixture.visible.size)
+        let clampedOrigin = Point(x: Self.parkedOrigin.x + 60, y: Self.parkedOrigin.y)
+        _ = core.handle(.frameApplied(1, requested: requested, actual: Rect(origin: clampedOrigin, size: requested.size)))
+        #expect(core.parkedRevealRects == [Rect(x: 0, y: Fixture.visible.maxY - 1, width: 61, height: 1)])
+    }
+
+    @Test func noRevealRectsWhenNothingIsParked() {
+        var core = Fixture.core()
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(1))))
+        #expect(core.parkedRevealRects.isEmpty)
+    }
+
     @Test func parkWithinToleranceChangesNothing() {
         var core = parkedCore()
         let requested = Rect(origin: Self.parkedOrigin, size: Fixture.visible.size)
