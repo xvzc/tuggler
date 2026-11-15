@@ -2,7 +2,7 @@ import Testing
 @testable import TileCore
 
 @Suite struct WMCoreParkingTests {
-    private static let parkedOrigin = Point(x: Fixture.visible.maxX - 1, y: Fixture.visible.minY)
+    private static let parkedOrigin = Fixture.parkedOrigin(width: Fixture.visible.width)
 
     /// Window 1 tiled on workspace 1, then parked by switching to workspace 2 (park write not yet applied).
     private func parkedCore() -> WMCore {
@@ -15,9 +15,10 @@ import Testing
     @Test func clampedParkUpdatesParkedOriginAndPersists() {
         var core = parkedCore()
         let requested = Rect(origin: Self.parkedOrigin, size: Fixture.visible.size)
-        let actual = Rect(x: 1380, y: 25, width: 1440, height: 875)
+        // macOS keeps part of the window on screen.
+        let clampedOrigin = Point(x: Self.parkedOrigin.x + 60, y: Self.parkedOrigin.y)
+        let actual = Rect(origin: clampedOrigin, size: Fixture.visible.size)
         let effects = core.handle(.frameApplied(1, requested: requested, actual: actual))
-        let clampedOrigin = Point(x: 1380, y: 25)
         #expect(core.state.windows[1]?.visibility == .parked(origin: clampedOrigin, restore: Fixture.visible))
         #expect(effects.persisted?.first?.parkedOrigin == clampedOrigin)
         #expect(effects.logs.count == 1)
@@ -28,7 +29,7 @@ import Testing
     @Test func parkWithinToleranceChangesNothing() {
         var core = parkedCore()
         let requested = Rect(origin: Self.parkedOrigin, size: Fixture.visible.size)
-        let actual = Rect(x: Self.parkedOrigin.x + 1.5, y: 25, width: 1440, height: 875)
+        let actual = Rect(x: Self.parkedOrigin.x + 1.5, y: Self.parkedOrigin.y, width: 1440, height: 875)
         #expect(core.handle(.frameApplied(1, requested: requested, actual: actual)).isEmpty)
         #expect(core.state.windows[1]?.visibility == .parked(origin: Self.parkedOrigin, restore: Fixture.visible))
     }
@@ -39,14 +40,14 @@ import Testing
         #expect(core.isParked(1))
     }
 
-    @Test func parkSideMovesLeftWhenAMonitorIsOnTheRight() {
+    @Test func parkSideMovesRightWhenAMonitorIsOnTheLeft() {
         let other = Monitor(
-            id: MonitorID(rawValue: 2), frame: Rect(x: 1440, y: 0, width: 1920, height: 1080),
-            visibleFrame: Rect(x: 1440, y: 0, width: 1920, height: 1080), isMain: false)
+            id: MonitorID(rawValue: 2), frame: Rect(x: -1920, y: 0, width: 1920, height: 1080),
+            visibleFrame: Rect(x: -1920, y: 0, width: 1920, height: 1080), isMain: false)
         var core = Fixture.core(monitors: [Fixture.main, other])
         _ = core.settle(core.handle(.windowCreated(Fixture.window(1))))
         let effects = core.perform(.workspace(Fixture.ws2))
-        #expect(effects.setPositions == [1: Point(x: Fixture.visible.minX - Fixture.visible.width + 1, y: 25)])
+        #expect(effects.setPositions == [1: Point(x: Fixture.visible.maxX - 1, y: Fixture.visible.maxY - 1)])
     }
 
     @Test func restoreAllUnparksEveryParkedWindowInsideVisibleFrame() {

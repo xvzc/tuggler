@@ -93,21 +93,24 @@ public enum LayoutEngine {
         func sharesRows(_ m: Monitor) -> Bool {
             m.frame.minY < main.frame.maxY && m.frame.maxY > main.frame.minY
         }
-        let rightOccupied = others.contains {
-            sharesRows($0) && $0.frame.maxX > main.frame.maxX && $0.frame.minX <= main.frame.maxX
-        }
-        guard rightOccupied else { return .right }
         let leftOccupied = others.contains {
             sharesRows($0) && $0.frame.minX < main.frame.minX && $0.frame.maxX >= main.frame.minX
         }
-        // Both sides occupied: fall back to the right (multi-monitor is post-MVP).
-        return leftOccupied ? .right : .left
+        guard leftOccupied else { return .left }
+        let rightOccupied = others.contains {
+            sharesRows($0) && $0.frame.maxX > main.frame.maxX && $0.frame.minX <= main.frame.maxX
+        }
+        // Both sides occupied: fall back to the left (multi-monitor is post-MVP).
+        return rightOccupied ? .left : .right
     }
 
+    /// Parks in a bottom corner of the visible frame: only `reveal` points of the window's top-right
+    /// (left side) or top-left (right side) corner stay on screen.
     public static func parkedOrigin(for frame: Rect, visibleFrame: Rect, side: ParkSide, reveal: Double) -> Point {
-        switch side {
-        case .right: Point(x: visibleFrame.maxX - reveal, y: frame.minY)
-        case .left: Point(x: visibleFrame.minX - frame.width + reveal, y: frame.minY)
+        let y = visibleFrame.maxY - reveal
+        return switch side {
+        case .right: Point(x: visibleFrame.maxX - reveal, y: y)
+        case .left: Point(x: visibleFrame.minX - frame.width + reveal, y: y)
         }
     }
 

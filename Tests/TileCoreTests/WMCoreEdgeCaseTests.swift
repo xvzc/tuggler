@@ -189,7 +189,7 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         let bigVisible = Rect(x: 0, y: 25, width: 2880, height: 1775)
         let big = Monitor(id: MonitorID(rawValue: 2), frame: bigFrame, visibleFrame: bigVisible, isMain: true)
         let effects = core.handle(.monitorsChanged([big]))
-        #expect(effects.setPositions == [3: Point(x: bigVisible.maxX - 1, y: 100)])
+        #expect(effects.setPositions == [3: Fixture.parkedOrigin(width: 400, in: bigVisible)])
         #expect(effects.setFrames[1] == bigVisible)
         #expect(isClose(effects.setFrames[2], Rect(x: 288, y: 180, width: 864, height: 540)))
     }

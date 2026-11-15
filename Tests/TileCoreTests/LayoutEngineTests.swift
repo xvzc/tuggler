@@ -152,29 +152,28 @@ private func monitor(_ id: UInt32, x: Double, main: Bool = false) -> Monitor {
         let visible = Rect(x: 0, y: 25, width: 1440, height: 875)
         let frame = Rect(x: 200, y: 300, width: 600, height: 400)
         let right = LayoutEngine.parkedOrigin(for: frame, visibleFrame: visible, side: .right, reveal: 1)
-        #expect(right == Point(x: visible.maxX - 1, y: 300))
+        #expect(right == Point(x: visible.maxX - 1, y: visible.maxY - 1))
         let left = LayoutEngine.parkedOrigin(for: frame, visibleFrame: visible, side: .left, reveal: 1)
-        #expect(left.x + frame.width == visible.minX + 1)
-        #expect(left.y == 300)
+        #expect(left == Point(x: visible.minX - frame.width + 1, y: visible.maxY - 1))
     }
 
-    @Test func parkSideRightWhenAlone() {
+    @Test func parkSideLeftWhenAlone() {
         let m = monitor(1, x: 0, main: true)
-        #expect(LayoutEngine.parkSide(for: m, among: [m]) == .right)
+        #expect(LayoutEngine.parkSide(for: m, among: [m]) == .left)
     }
 
-    @Test func parkSideLeftWhenMonitorOnRight() {
+    @Test func parkSideLeftWhenOnlyRightOccupied() {
         let m = monitor(1, x: 0, main: true)
         #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: 1440)]) == .left)
     }
 
-    @Test func parkSideRightWhenOnlyLeftOccupied() {
+    @Test func parkSideRightWhenMonitorOnLeft() {
         let m = monitor(1, x: 0, main: true)
         #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: -1440)]) == .right)
     }
 
-    @Test func parkSideRightWhenBothOccupied() {
+    @Test func parkSideLeftWhenBothOccupied() {
         let m = monitor(1, x: 0, main: true)
-        #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: 1440), monitor(3, x: -1440)]) == .right)
+        #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: 1440), monitor(3, x: -1440)]) == .left)
     }
 }

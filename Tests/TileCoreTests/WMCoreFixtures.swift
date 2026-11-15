@@ -5,6 +5,10 @@
 enum Fixture {
     static let frame = Rect(x: 0, y: 0, width: 1440, height: 900)
     static let visible = Rect(x: 0, y: 25, width: 1440, height: 875)
+    /// Where a window of `width` is parked on a lone monitor: the bottom-left corner, 1pt revealed.
+    static func parkedOrigin(width: Double, in visible: Rect = visible) -> Point {
+        Point(x: visible.minX - width + 1, y: visible.maxY - 1)
+    }
     static let main = Monitor(id: MonitorID(rawValue: 1), frame: frame, visibleFrame: visible, isMain: true)
 
     static let ws1 = WorkspaceIndex(1)!
