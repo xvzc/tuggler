@@ -1,0 +1,79 @@
+# ~/.config/tile/tile.toml   — unknown keys are errors; on error the previous config stays active.
+
+[layout]
+split_scheme = "longest_side"   # "longest_side" | "spiral"
+split_ratio  = 0.5              # share given to a newly inserted window, 0.1–0.9
+window_gap   = 8                # points between tiled windows, >= 0
+
+[layout.padding]                # outer padding inside the monitor's visibleFrame, >= 0
+top = 8
+bottom = 8
+left = 8
+right = 8
+
+[keys]
+"alt-h" = "focus west"
+"alt-j" = "focus south"
+"alt-k" = "focus north"
+"alt-l" = "focus east"
+"alt-shift-h" = "swap west"
+"alt-shift-j" = "swap south"
+"alt-shift-k" = "swap north"
+"alt-shift-l" = "swap east"
+"alt-ctrl-h" = "presel west"
+"alt-ctrl-j" = "presel south 0.3"
+"alt-ctrl-k" = "presel north"
+"alt-ctrl-l" = "presel east"
+"alt-ctrl-space" = "presel cancel"
+"alt-cmd-h" = "resize west 0.05"
+"alt-cmd-l" = "resize east 0.05"
+"alt-cmd-j" = "resize south 0.05"
+"alt-cmd-k" = "resize north 0.05"
+"alt-r" = "rotate 90"
+"alt-shift-r" = "rotate 270"
+"alt-x" = "flip horizontal"
+"alt-y" = "flip vertical"
+"alt-b" = "balance"
+"alt-shift-space" = "toggle float"
+"alt-f" = "toggle fullscreen"
+"alt-1" = "workspace 1"
+"alt-2" = "workspace 2"
+"alt-3" = "workspace 3"
+"alt-4" = "workspace 4"
+"alt-5" = "workspace 5"
+"alt-6" = "workspace 6"
+"alt-7" = "workspace 7"
+"alt-8" = "workspace 8"
+"alt-9" = "workspace 9"
+"alt-shift-1" = "send 1"
+"alt-shift-2" = "send 2"
+"alt-shift-3" = "send 3"
+"alt-shift-4" = "send 4"
+"alt-shift-5" = "send 5"
+"alt-shift-6" = "send 6"
+"alt-shift-7" = "send 7"
+"alt-shift-8" = "send 8"
+"alt-shift-9" = "send 9"
+"alt-shift-c" = "reload"
+"alt-return" = "exec open -na Terminal"
+"ctrl-left"  = "workspace 1"    # example of overriding a system shortcut
+
+# Rules: evaluated in order at window creation; FIRST match wins.
+# Matchers (at least one): app_id (exact bundle id), title (ICU regex, unanchored).
+# Actions (at least one): float = true|false, ignore = true (exclusive with others), workspace = 1..9.
+[[rule]]
+app_id = "com.apple.systempreferences"
+float = true
+
+[[rule]]
+app_id = "com.apple.finder"
+title = "^(Copy|Move|Connect to Server)"
+float = true
+
+[[rule]]
+app_id = "com.tinyspeck.slackmacgap"
+workspace = 9
+
+[[rule]]
+app_id = "com.apple.ActivityMonitor"
+ignore = true

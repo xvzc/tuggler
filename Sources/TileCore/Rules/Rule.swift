@@ -10,7 +10,10 @@ public struct TitlePattern: @unchecked Sendable, Equatable {  // NSRegularExpres
         self.regex = try NSRegularExpression(pattern: source)
     }
 
-    public func matches(_ title: String) -> Bool { fatalError("unimplemented") }
+    public func matches(_ title: String) -> Bool {
+        let range = NSRange(title.startIndex..., in: title)
+        return regex.firstMatch(in: title, range: range) != nil
+    }
 
     public static func == (lhs: TitlePattern, rhs: TitlePattern) -> Bool {
         lhs.source == rhs.source
@@ -32,6 +35,13 @@ public struct Rule: Equatable, Sendable {
         self.float = float
         self.ignore = ignore
         self.workspace = workspace
+    }
+
+    /// Every matcher the rule specifies must match; `app_id` is an exact bundle id comparison.
+    fileprivate func matches(bundleID: String?, title windowTitle: String) -> Bool {
+        if let appID, appID != bundleID { return false }
+        if let title, !title.matches(windowTitle) { return false }
+        return true
     }
 }
 
@@ -56,6 +66,9 @@ public struct RuleSet: Equatable, Sendable {
 
     /// First match wins.
     public func outcome(bundleID: String?, title: String) -> RuleOutcome? {
-        fatalError("unimplemented")
+        for rule in rules where rule.matches(bundleID: bundleID, title: title) {
+            return RuleOutcome(float: rule.float, ignore: rule.ignore, workspace: rule.workspace)
+        }
+        return nil
     }
 }
