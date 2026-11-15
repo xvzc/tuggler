@@ -127,6 +127,10 @@ private struct TapState {
     var swallowedKeyUps: Set<UInt16> = []
 }
 
+private struct TapHolder: @unchecked Sendable {
+    var tap: CFMachPort?
+}
+
 private struct RunLoopHolder: @unchecked Sendable {
     var runLoop: CFRunLoop?
 }
@@ -135,9 +139,14 @@ private struct RunLoopHolder: @unchecked Sendable {
 /// written before the tap thread can observe it.
 private final class TapContext: @unchecked Sendable {
     let state = Mutex(TapState())
-    nonisolated(unsafe) var tap: CFMachPort?
+    private let tapHolder = Mutex(TapHolder())
     nonisolated(unsafe) var deliver: (@Sendable (Command) -> Void)?
     private let runLoopHolder = Mutex(RunLoopHolder())
+
+    var tap: CFMachPort? {
+        get { tapHolder.withLock { $0.tap } }
+        set { tapHolder.withLock { $0.tap = newValue } }
+    }
 
     var runLoop: CFRunLoop? {
         get { runLoopHolder.withLock { $0.runLoop } }
@@ -152,7 +161,14 @@ private final class TapContext: @unchecked Sendable {
     /// overwritten.
     func stopRunLoop() {
         runLoopHolder.withLock {
-            if let runLoop = $0.runLoop { CFRunLoopStop(runLoop) }
+            if let runLoop = $0.runLoop {
+                // Queued rather than a direct `CFRunLoopStop`: a stop issued before the thread
+                // enters `CFRunLoopRun()` would be reset on entry and lost.
+                CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
+                    CFRunLoopStop(CFRunLoopGetCurrent())
+                }
+                CFRunLoopWakeUp(runLoop)
+            }
             $0.runLoop = nil
         }
     }
