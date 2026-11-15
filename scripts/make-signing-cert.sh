@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Create a self-signed code-signing identity in the login keychain so that every rebuild of
+# tile.app keeps the same designated requirement (and therefore the same TCC grants).
+#
+# Run this yourself: it modifies your login keychain and asks for your password once
+# (to trust the certificate for code signing). It is idempotent.
+#
+# GUI alternative: Keychain Access -> Certificate Assistant -> Create a Certificate...
+#   Name: tile-dev, Identity Type: "Self-Signed Root", Certificate Type: "Code Signing".
+#
+# Remove later with: security delete-identity -c tile-dev
+set -euo pipefail
+
+NAME="${TILE_SIGN_IDENTITY:-tile-dev}"
+KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+
+if [[ "$NAME" == "-" ]]; then
+  echo "error: TILE_SIGN_IDENTITY must be a real identity name, not '-' (ad-hoc)." >&2
+  exit 1
+fi
+
+if /usr/bin/security find-identity -p codesigning | grep -qF "\"$NAME\""; then
+  echo "Identity '$NAME' already exists; nothing to do."
+  exit 0
+fi
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+chmod 700 "$WORK"
+
+cat > "$WORK/openssl.cnf" <<EOF
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = $NAME
+[codesign]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+EOF
+
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+  -subj "/CN=$NAME" -config "$WORK/openssl.cnf" -extensions codesign \
+  -keyout "$WORK/key.pem" -out "$WORK/cert.pem"
+
+PW="$(/usr/bin/openssl rand -hex 16)"
+PW="$PW" /usr/bin/openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
+  -name "$NAME" -passout env:PW -out "$WORK/tile.p12"
+
+# The passphrase is visible in the process list for the duration of this call only.
+/usr/bin/security import "$WORK/tile.p12" -k "$KEYCHAIN" -P "$PW" -T /usr/bin/codesign
+
+echo "Trusting the certificate for code signing (you will be asked for your password)..."
+/usr/bin/security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem"
+
+# The temp directory (with the private key) is removed by the EXIT trap.
+if ! /usr/bin/security find-identity -v -p codesigning | grep -qF "\"$NAME\""; then
+  echo "error: identity '$NAME' was imported but is not listed as a valid code-signing identity." >&2
+  exit 1
+fi
+echo "Created code-signing identity '$NAME'."
