@@ -1,0 +1,326 @@
+import ApplicationServices
+import Foundation
+import TileCore
+
+/// One observed application: a dedicated thread running a CFRunLoop that owns every AX object of the app.
+///
+/// Thread-confinement invariant: `appElement`, `observer`, `windows`, `fullscreen`, `pendingFrameOps`,
+/// `pendingFocus` and `drainScheduled` are touched only on this connection's thread. The main thread
+/// reaches them solely through `submit`, passing `Sendable` values (WindowID, Rect, WindowOp). This is
+/// what makes `@unchecked Sendable` sound. A hung app blocks only its own thread.
+final class AppConnection: @unchecked Sendable {
+    private static let messagingTimeout: Float = 1.0
+    private static let setupRetryDelays: [TimeInterval] = [1.0, 1.0]  // 3 tries over ~2s
+    private static let attributeRetryDelay: TimeInterval = 0.05
+    private static let attributeRetryCount = 2
+
+    private let app: AppInfo
+    private let emit: @Sendable (WindowEvent) -> Void
+    private let activateFallback: @Sendable (ProcessID) -> Void
+
+    // Written once on the connection thread before `ready` is signaled; read after waiting on it.
+    private var runLoop: CFRunLoop!
+    private let ready = DispatchSemaphore(value: 0)
+
+    // Connection-thread-only state.
+    private var appElement: AXUIElement!
+    private var observer: AXObserver?
+    private var windows: [WindowID: AXUIElement] = [:]
+    private var fullscreen: [WindowID: Bool] = [:]
+    private var pendingFrameOps: [WindowID: WindowOp] = [:]
+    private var pendingFocus: WindowID?
+    private var drainScheduled = false
+    private var stopped = false
+
+    init(
+        app: AppInfo,
+        emit: @escaping @Sendable (WindowEvent) -> Void,
+        activateFallback: @escaping @Sendable (ProcessID) -> Void
+    ) {
+        self.app = app
+        self.emit = emit
+        self.activateFallback = activateFallback
+    }
+
+    // MARK: - Main-thread API (non-blocking, Sendable arguments only)
+
+    /// Spawns the thread, then observes the app and emits `.appLaunched` once windows are enumerated.
+    func start() {
+        let thread = Thread { [self] in
+            runLoop = CFRunLoopGetCurrent()
+            // A run loop with no sources returns from CFRunLoopRun immediately; keep it alive.
+            let keepAlive = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + 1e9, 0, 0, 0) { _ in }
+            CFRunLoopAddTimer(runLoop, keepAlive, .defaultMode)
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "tile.ax.\(app.pid)"
+        thread.start()
+        ready.wait()
+        submit { [self] in
+            appElement = AXUIElementCreateApplication(app.pid)
+            AXUIElementSetMessagingTimeout(appElement, Self.messagingTimeout)
+            attemptSetup(attempt: 0)
+        }
+    }
+
+    func stop() {
+        submit { [self] in
+            stopped = true
+            if let observer {
+                CFRunLoopRemoveSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(observer), .defaultMode)
+            }
+            observer = nil
+            windows.removeAll()
+            CFRunLoopStop(CFRunLoopGetCurrent())
+        }
+    }
+
+    /// Queues ops. A newer frame op replaces an older one for the same window that has not run yet.
+    /// Focus is tracked separately so it never discards a pending frame write; the last focus wins.
+    func enqueue(_ ops: [WindowOp]) {
+        submit { [self] in
+            for op in ops {
+                switch op {
+                case .setFrame(let id, _), .setPosition(let id, _): pendingFrameOps[id] = op
+                case .focus(let id): pendingFocus = id
+                }
+            }
+            scheduleDrain()
+        }
+    }
+
+    /// Runs ops immediately (shutdown/pause), bypassing coalescing and without `.frameApplied` events.
+    /// `onOpCompleted` fires per op that ran; `onFinished` fires once after the last one.
+    func runNow(
+        _ ops: [WindowOp],
+        onOpCompleted: @escaping @Sendable () -> Void,
+        onFinished: @escaping @Sendable () -> Void
+    ) {
+        submit { [self] in
+            for op in ops {
+                pendingFrameOps[op.windowID] = nil
+                if execute(op, reportFrame: false) { onOpCompleted() }
+            }
+            onFinished()
+        }
+    }
+
+    /// Emits `.windowFocused` for this app's focused window (used when the app becomes active).
+    func reportFocusedWindow() {
+        submit { [self] in
+            guard !stopped, appElement != nil else { return }
+            emit(.windowFocused(appElement.element(kAXFocusedWindowAttribute)?.windowID))
+        }
+    }
+
+    // MARK: - Run loop plumbing
+
+    private func submit(_ block: @escaping @Sendable () -> Void) {
+        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue, block)
+        CFRunLoopWakeUp(runLoop)
+    }
+
+    /// Connection thread only.
+    private func after(_ delay: TimeInterval, _ block: @escaping @Sendable () -> Void) {
+        let timer = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + delay, 0, 0, 0) { _ in block() }
+        CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .defaultMode)
+    }
+
+    // MARK: - Setup and enumeration (connection thread)
+
+    private func attemptSetup(attempt: Int) {
+        guard !stopped else { return }
+        if observeApp(), let existing = appElement.elements(kAXWindowsAttribute) {
+            let infos = existing.compactMap(register)
+            emit(.appLaunched(app, windows: infos))
+            return
+        }
+        if attempt < Self.setupRetryDelays.count {
+            after(Self.setupRetryDelays[attempt]) { [self] in attemptSetup(attempt: attempt + 1) }
+        } else {
+            axLog.error("AX setup failed for pid \(self.app.pid) (\(self.app.bundleID ?? "?", privacy: .public))")
+        }
+    }
+
+    private func observeApp() -> Bool {
+        if observer == nil {
+            var created: AXObserver?
+            guard AXObserverCreate(app.pid, axObserverCallback, &created) == .success, let created else { return false }
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), AXObserverGetRunLoopSource(created), .defaultMode)
+            observer = created
+        }
+        return [kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification].allSatisfy {
+            addNotification($0, to: appElement)
+        }
+    }
+
+    @discardableResult
+    private func addNotification(_ name: String, to element: AXUIElement) -> Bool {
+        guard let observer else { return false }
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        let error = AXObserverAddNotification(observer, element, name as CFString, refcon)
+        return error == .success || error == .notificationAlreadyRegistered
+    }
+
+    /// Starts tracking a window. Returns nil if it has no usable window ID or is already tracked.
+    private func register(_ element: AXUIElement) -> WindowInfo? {
+        guard let id = element.windowID, windows[id] == nil else { return nil }
+        var traits = element.windowTraits()
+        // Some apps (Electron) create windows before role/subrole settle.
+        for _ in 0..<Self.attributeRetryCount where traits.role == nil || traits.subrole == nil {
+            Thread.sleep(forTimeInterval: Self.attributeRetryDelay)
+            traits = element.windowTraits()
+        }
+        guard let frame = element.frame else { return nil }
+        let isFullscreen = element.bool(axFullScreenAttribute) ?? false
+        windows[id] = element
+        fullscreen[id] = isFullscreen
+        for name in [
+            kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification,
+            kAXWindowDeminiaturizedNotification, kAXWindowMovedNotification,
+            kAXWindowResizedNotification, kAXTitleChangedNotification,
+        ] {
+            addNotification(name, to: element)
+        }
+        return WindowInfo(
+            id: id, pid: app.pid, bundleID: app.bundleID, appName: app.name,
+            title: element.string(kAXTitleAttribute) ?? "", frame: frame, traits: traits,
+            isMinimized: element.bool(kAXMinimizedAttribute) ?? false, isNativeFullscreen: isFullscreen
+        )
+    }
+
+    // MARK: - Notifications (connection thread)
+
+    fileprivate func handle(notification name: String, element: AXUIElement) {
+        guard !stopped else { return }
+        switch name {
+        case kAXWindowCreatedNotification:
+            if let info = register(element) { emit(.windowCreated(info)) }
+        case kAXUIElementDestroyedNotification:
+            // The element is already dead, so its window ID cannot be read; match by identity.
+            if let id = windows.first(where: { CFEqual($0.value, element) })?.key {
+                windows[id] = nil
+                fullscreen[id] = nil
+                pendingFrameOps[id] = nil
+                emit(.windowDestroyed(id))
+            }
+        case kAXFocusedWindowChangedNotification:
+            // Only the frontmost app's focus is reported; background apps change focus silently.
+            if appElement.bool(kAXFrontmostAttribute) == true {
+                emit(.windowFocused(appElement.element(kAXFocusedWindowAttribute)?.windowID))
+            }
+        case kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification:
+            if let id = trackedID(element) {
+                emit(.windowMinimized(id, name == kAXWindowMiniaturizedNotification))
+            }
+        case kAXWindowMovedNotification, kAXWindowResizedNotification:
+            guard let id = trackedID(element) else { return }
+            if let frame = element.frame { emit(.windowFrameChanged(id, frame)) }
+            // There is no fullscreen notification; entering or leaving it resizes the window.
+            let isFullscreen = element.bool(axFullScreenAttribute) ?? false
+            if fullscreen[id] != isFullscreen {
+                fullscreen[id] = isFullscreen
+                emit(.windowNativeFullscreenChanged(id, isFullscreen))
+            }
+        case kAXTitleChangedNotification:
+            if let id = trackedID(element) { emit(.windowTitleChanged(id, element.string(kAXTitleAttribute) ?? "")) }
+        default:
+            break
+        }
+    }
+
+    private func trackedID(_ element: AXUIElement) -> WindowID? {
+        guard let id = element.windowID, windows[id] != nil else { return nil }
+        return id
+    }
+
+    // MARK: - Coalesced writes (connection thread)
+
+    private func scheduleDrain() {
+        guard !drainScheduled else { return }
+        drainScheduled = true
+        // Queued behind any already-submitted enqueue blocks, so their ops coalesce first.
+        submit { [self] in drain() }
+    }
+
+    private func drain() {
+        drainScheduled = false
+        let frameOps = pendingFrameOps
+        let focus = pendingFocus
+        pendingFrameOps = [:]
+        pendingFocus = nil
+        for op in frameOps.values { execute(op, reportFrame: true) }
+        if let focus { execute(.focus(focus), reportFrame: false) }
+    }
+
+    /// Returns whether the op ran against a tracked window (not whether the app accepted it).
+    @discardableResult
+    private func execute(_ op: WindowOp, reportFrame: Bool) -> Bool {
+        guard !stopped, let element = windows[op.windowID] else { return false }
+        switch op {
+        case .setFrame(let id, let rect):
+            let actual = writeFrame(rect, to: element)
+            if reportFrame { emit(.frameApplied(id, requested: rect, actual: actual)) }
+        case .setPosition(let id, let point):
+            let actual = writePosition(point, to: element)
+            if reportFrame {
+                let requested = Rect(origin: point, size: actual?.size ?? element.size ?? Size(width: 0, height: 0))
+                emit(.frameApplied(id, requested: requested, actual: actual))
+            }
+        case .focus:
+            focus(element)
+        }
+        return true
+    }
+
+    /// Returns the read-back frame, or nil when a write or the read-back failed.
+    private func writeFrame(_ rect: Rect, to window: AXUIElement) -> Rect? {
+        withEnhancedUserInterfaceDisabled {
+            var ok = true
+            let sizeUnchanged = window.size.map {
+                abs($0.width - rect.width) <= 0.5 && abs($0.height - rect.height) <= 0.5
+            } ?? false
+            ok = window.setPosition(rect.origin) == .success
+            if !sizeUnchanged {
+                ok = window.setSize(rect.size) == .success && ok
+                // Resizing can move the window (e.g. clamped against a screen edge); correct it.
+                if let position = window.position, position != rect.origin {
+                    ok = window.setPosition(rect.origin) == .success && ok
+                }
+            }
+            return ok ? window.frame : nil
+        }
+    }
+
+    private func writePosition(_ point: Point, to window: AXUIElement) -> Rect? {
+        withEnhancedUserInterfaceDisabled {
+            window.setPosition(point) == .success ? window.frame : nil
+        }
+    }
+
+    /// Apps with `AXEnhancedUserInterface` animate or ignore AX resizes; switch it off around writes.
+    private func withEnhancedUserInterfaceDisabled<T>(_ body: () -> T) -> T {
+        let wasEnabled = appElement.bool(axEnhancedUserInterfaceAttribute) == true
+        if wasEnabled { _ = appElement.setBool(axEnhancedUserInterfaceAttribute, false) }
+        defer { if wasEnabled { _ = appElement.setBool(axEnhancedUserInterfaceAttribute, true) } }
+        return body()
+    }
+
+    private func focus(_ window: AXUIElement) {
+        let frontmost = appElement.setBool(kAXFrontmostAttribute, true) == .success
+        _ = window.setBool(kAXMainAttribute, true)
+        _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        if !frontmost { activateFallback(app.pid) }
+    }
+}
+
+/// C callback for every `AXObserver`; runs on the owning connection's thread. The connection stays
+/// alive because its thread retains it until `stop()`.
+private func axObserverCallback(
+    _ observer: AXObserver, _ element: AXUIElement, _ notification: CFString, _ refcon: UnsafeMutableRawPointer?
+) {
+    guard let refcon else { return }
+    Unmanaged<AppConnection>.fromOpaque(refcon).takeUnretainedValue()
+        .handle(notification: notification as String, element: element)
+}
