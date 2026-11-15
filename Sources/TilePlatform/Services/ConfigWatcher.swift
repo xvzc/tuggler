@@ -91,7 +91,10 @@ public final class ConfigWatcher: @unchecked Sendable {
 
     /// Returns false when the directory does not exist (or cannot be opened).
     private func watchDirectory() -> Bool {
-        let descriptor = open(directoryURL.path, O_EVTONLY)
+        // Open the resolved path and record that same string, so a link re-pointed in between
+        // is still detected as a move later.
+        let resolvedPath = resolvedDirectoryPath()
+        let descriptor = open(resolvedPath, O_EVTONLY)
         guard descriptor >= 0 else { return false }
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor, eventMask: [.write, .delete, .rename], queue: queue)
@@ -111,7 +114,7 @@ public final class ConfigWatcher: @unchecked Sendable {
         }
         source.setCancelHandler { close(descriptor) }
         directorySource = source
-        watchedDirectoryPath = resolvedDirectoryPath()
+        watchedDirectoryPath = resolvedPath
         source.resume()
         return true
     }
