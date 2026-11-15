@@ -45,6 +45,18 @@ import Testing
         #expect(core.parkedRevealRects.isEmpty)
     }
 
+    @Test func clampIsLoggedOncePerWindow() {
+        var core = parkedCore()
+        let requested = Rect(origin: Self.parkedOrigin, size: Fixture.visible.size)
+        let actual = Rect(origin: Point(x: Self.parkedOrigin.x, y: Self.parkedOrigin.y - 31), size: Fixture.visible.size)
+        #expect(core.handle(.frameApplied(1, requested: requested, actual: actual)).logs.count == 1)
+        _ = core.settle(core.perform(.workspace(Fixture.ws1)))
+        _ = core.perform(.workspace(Fixture.ws2))
+        let again = core.handle(.frameApplied(1, requested: requested, actual: actual))
+        #expect(again.logs.isEmpty)
+        #expect(core.state.windows[1]?.visibility == .parked(origin: actual.origin, restore: Fixture.visible))
+    }
+
     @Test func parkWithinToleranceChangesNothing() {
         var core = parkedCore()
         let requested = Rect(origin: Self.parkedOrigin, size: Fixture.visible.size)

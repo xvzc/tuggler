@@ -111,6 +111,7 @@ extension WMCore {
         removeFromWorkspace(id)
         state.windows[id] = nil
         openedInBackground.remove(id)
+        clampLogged.remove(id)
         if state.focused == id { state.focused = nil }
     }
 

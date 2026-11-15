@@ -138,6 +138,7 @@ extension WMCore {
             !Self.isClose(actual.origin, requested.origin, tolerance: Self.feedbackTolerance)
         else { return [] }
         state.windows[id]?.visibility = .parked(origin: actual.origin, restore: restore)
+        guard clampLogged.insert(id).inserted else { return persistHiddenEffects() }
         let app = window.info.bundleID ?? window.info.appName ?? "pid \(window.info.pid)"
         let message =
             "clamped: \(app) window \(id) parked at (\(actual.minX), \(actual.minY)), "

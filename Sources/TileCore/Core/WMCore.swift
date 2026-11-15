@@ -73,6 +73,8 @@ public struct WMCore: Sendable {
     /// leaves the set when its workspace becomes active or when some window outside the set gets focus;
     /// from then on focusing it (e.g. Cmd+Tab) switches as usual.
     var openedInBackground: Set<WindowID> = []
+    /// Windows whose clamped park was already logged; apps clamp the same way on every park.
+    var clampLogged: Set<WindowID> = []
     /// Set when tile picks the focus itself because the focused window vanished or the active workspace was
     /// left empty. It makes `windowFocused` refuse the one stray activation macOS makes after the frontmost
     /// app quits (see `FocusHold`). Cleared by any command, a workspace switch, and focus reports that show

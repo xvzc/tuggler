@@ -14,6 +14,7 @@ final class AppConnection: @unchecked Sendable {
     private static let setupRetryDelays: [TimeInterval] = [0.5, 1, 2, 4, 8, 15]
     // A drag streams moved/resized notifications; report the frame once the stream pauses.
     private static let frameChangeDebounce: TimeInterval = 0.15
+    private static let fullscreenRecheckDelay: TimeInterval = 1.0
     private static let attributeRetryDelay: TimeInterval = 0.05
     private static let attributeRetryCount = 2
 
@@ -33,6 +34,7 @@ final class AppConnection: @unchecked Sendable {
     private var windows: [WindowID: AXUIElement] = [:]
     private var fullscreen: [WindowID: Bool] = [:]
     private var frameChangeTimers: [WindowID: CFRunLoopTimer] = [:]
+    private var fullscreenRecheckTimers: [WindowID: CFRunLoopTimer] = [:]
     private var pendingFrameOps: [WindowID: WindowOp] = [:]
     private var pendingFocus: WindowID?
     private var drainScheduled = false
@@ -84,6 +86,8 @@ final class AppConnection: @unchecked Sendable {
             windows.removeAll()
             for timer in frameChangeTimers.values { CFRunLoopTimerInvalidate(timer) }
             frameChangeTimers.removeAll()
+            for timer in fullscreenRecheckTimers.values { CFRunLoopTimerInvalidate(timer) }
+            fullscreenRecheckTimers.removeAll()
             CFRunLoopStop(CFRunLoopGetCurrent())
         }
     }
@@ -140,12 +144,32 @@ final class AppConnection: @unchecked Sendable {
         frameChangeTimers[id] = after(Self.frameChangeDebounce) { [self] in
             frameChangeTimers[id] = nil
             guard !stopped, let frame = windows[id]?.frame else { return }
+            checkFullscreen(id)
             send(.windowFrameChanged(id, frame))
+        }
+        // The fullscreen attribute flips only when the transition animation ends, which can be after the
+        // last resize notification.
+        if let timer = fullscreenRecheckTimers[id] { CFRunLoopTimerInvalidate(timer) }
+        fullscreenRecheckTimers[id] = after(Self.fullscreenRecheckDelay) { [self] in
+            fullscreenRecheckTimers[id] = nil
+            guard !stopped else { return }
+            checkFullscreen(id)
+        }
+    }
+
+    /// Reports a change of the window's native fullscreen state. There is no fullscreen notification.
+    private func checkFullscreen(_ id: WindowID) {
+        guard let element = windows[id] else { return }
+        let isFullscreen = element.bool(axFullScreenAttribute) ?? false
+        if fullscreen[id] != isFullscreen {
+            fullscreen[id] = isFullscreen
+            send(.windowNativeFullscreenChanged(id, isFullscreen))
         }
     }
 
     private func cancelFrameChange(_ id: WindowID) {
         if let timer = frameChangeTimers.removeValue(forKey: id) { CFRunLoopTimerInvalidate(timer) }
+        if let timer = fullscreenRecheckTimers.removeValue(forKey: id) { CFRunLoopTimerInvalidate(timer) }
     }
 
     /// Connection thread only.
@@ -248,13 +272,9 @@ final class AppConnection: @unchecked Sendable {
             }
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
             guard let id = trackedID(element) else { return }
+            // Entering or leaving fullscreen resizes the window; it is checked now and again later.
+            checkFullscreen(id)
             scheduleFrameChange(id)
-            // There is no fullscreen notification; entering or leaving it resizes the window.
-            let isFullscreen = element.bool(axFullScreenAttribute) ?? false
-            if fullscreen[id] != isFullscreen {
-                fullscreen[id] = isFullscreen
-                send(.windowNativeFullscreenChanged(id, isFullscreen))
-            }
         case kAXTitleChangedNotification:
             if let id = trackedID(element) { send(.windowTitleChanged(id, element.string(kAXTitleAttribute) ?? "")) }
         default:
