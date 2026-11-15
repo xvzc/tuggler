@@ -32,7 +32,6 @@ public final class EventTapService: KeymapSink {
         context.state.withLock {
             $0.keymap = keymap
             $0.enabled = enabled && keymap != nil
-            $0.swallowedKeyUps.removeAll()
         }
     }
 
@@ -70,7 +69,7 @@ public final class EventTapService: KeymapSink {
         retryTimer = nil
         guard thread != nil else { return }
         thread = nil
-        context.stop()
+        context.stopRunLoop()
     }
 
     private func startTap() -> Bool {
@@ -85,25 +84,31 @@ public final class EventTapService: KeymapSink {
                 eventsOfInterest: mask, callback: tapCallback, userInfo: refcon)
         else { return false }
 
-        context.tap = tap
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
             logger.error("Could not create run loop source for event tap")
+            CFMachPortInvalidate(tap)
             return false
         }
+        context.tap = tap
         let context = self.context
         let box = RunLoopSourceBox(source: source, tap: tap)
+        let runLoopPublished = DispatchSemaphore(value: 0)
         let thread = Thread {
             let runLoop = CFRunLoopGetCurrent()
             context.runLoop = runLoop
             CFRunLoopAddSource(runLoop, box.source, .commonModes)
             CGEvent.tapEnable(tap: box.tap, enable: true)
+            runLoopPublished.signal()
             CFRunLoopRun()
             CFRunLoopRemoveSource(runLoop, box.source, .commonModes)
             CGEvent.tapEnable(tap: box.tap, enable: false)
+            CFMachPortInvalidate(box.tap)
         }
         thread.name = "tile.eventtap"
         thread.qualityOfService = Foundation.QualityOfService.userInteractive
         thread.start()
+        // `stop()` needs the run loop, so do not return before the tap thread has published it.
+        runLoopPublished.wait()
         self.thread = thread
         logger.info("Event tap started")
         return true
@@ -139,18 +144,31 @@ private final class TapContext: @unchecked Sendable {
         set { runLoopHolder.withLock { $0.runLoop = newValue } }
     }
 
-    func stop() {
-        if let runLoop { CFRunLoopStop(runLoop) }
+    func clearSwallowedKeyUps() {
+        state.withLock { $0.swallowedKeyUps.removeAll() }
+    }
+
+    /// Cleared here rather than by the exiting thread so a later tap thread's run loop is never
+    /// overwritten.
+    func stopRunLoop() {
+        runLoopHolder.withLock {
+            if let runLoop = $0.runLoop { CFRunLoopStop(runLoop) }
+            $0.runLoop = nil
+        }
     }
 
     func handle(type: CGEventType, event: CGEvent) -> Bool {
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         switch type {
         case .keyDown:
-            let modifiers = Self.modifiers(fromRawFlags: event.flags.rawValue)
+            let modifiers = FlagMapping.modifiers(fromCGEventFlagsRawValue: event.flags.rawValue)
             let command: Command? = state.withLock { state in
                 guard state.enabled, let command = state.keymap?.match(keyCode: keyCode, modifiers: modifiers)
-                else { return nil }
+                else {
+                    // A passed-through keyDown owns its keyUp.
+                    state.swallowedKeyUps.remove(keyCode)
+                    return nil
+                }
                 state.swallowedKeyUps.insert(keyCode)
                 return command
             }
@@ -165,15 +183,6 @@ private final class TapContext: @unchecked Sendable {
         }
     }
 
-    // May be replaced by `FlagMapping` at integration.
-    private static func modifiers(fromRawFlags raw: UInt64) -> Modifiers {
-        var result: Modifiers = []
-        if raw & 0x100000 != 0 { result.insert(.cmd) }
-        if raw & 0x80000 != 0 { result.insert(.alt) }
-        if raw & 0x40000 != 0 { result.insert(.ctrl) }
-        if raw & 0x20000 != 0 { result.insert(.shift) }
-        return result
-    }
 }
 
 private func tapCallback(
@@ -184,6 +193,8 @@ private func tapCallback(
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
         logger.error("Event tap disabled by system (\(type.rawValue)); re-enabling")
+        // Key releases may have been lost while disabled, so stale entries must not swallow later keyUps.
+        context.clearSwallowedKeyUps()
         if let tap = context.tap { CGEvent.tapEnable(tap: tap, enable: true) }
         return Unmanaged.passUnretained(event)
     default:
