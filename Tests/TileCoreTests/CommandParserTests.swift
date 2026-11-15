@@ -21,6 +21,7 @@ import Testing
         ("fullscreen", .toggleFullscreen),
         ("workspace 3", .workspace(ws3)),
         ("movetoworkspace 3", .sendToWorkspace(ws3)),
+        ("movetoworkspace 3 focus", .sendToWorkspace(ws3, follow: true)),
         ("reload", .reloadConfig),
         ("killactive", .close),
         ("  movefocus   west  ", .focus(.west)),
@@ -41,7 +42,7 @@ import Testing
     "preselect", "preselect up", "preselect east 0.05", "preselect east 0.95", "preselect east x", "preselect east 0.3 1",
     "preselect cancel now", "rotate", "rotate 45", "flip diagonal", "flip",
     "balance now", "togglefloating now", "fullscreen 1", "killactive now", "reload now",
-    "workspace 0", "workspace 11", "workspace x", "workspace", "movetoworkspace 0", "movetoworkspace 11",
+    "workspace 0", "workspace 11", "workspace x", "workspace", "movetoworkspace 0", "movetoworkspace 11", "movetoworkspace 3 silent", "movetoworkspace 3 focus x",
     "focus west", "swap west", "send 3", "resize west 0.05", "presel west", "toggle float", "close",
     "exec", "exec   ",
 ])

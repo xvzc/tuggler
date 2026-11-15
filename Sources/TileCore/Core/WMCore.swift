@@ -112,7 +112,7 @@ public struct WMCore: Sendable {
         focusHold = nil
         return switch command {
         case .workspace(let index): switchWorkspace(to: index, emitFocus: true)
-        case .sendToWorkspace(let index): send(to: index)
+        case .sendToWorkspace(let index, let follow): send(to: index, follow: follow)
         case .exec(let command): [.exec(command)]
         case .reloadConfig: [.reloadConfig]
         case .focus(let direction): focusNeighbor(direction)

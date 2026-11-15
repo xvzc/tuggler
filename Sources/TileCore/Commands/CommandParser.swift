@@ -90,8 +90,11 @@ public enum CommandParser {
             try requireArgCount(1...1, usage: "workspace <1-10>")
             return .workspace(try workspace(args[0]))
         case "movetoworkspace":
-            try requireArgCount(1...1, usage: "movetoworkspace <1-10>")
-            return .sendToWorkspace(try workspace(args[0]))
+            try requireArgCount(1...2, usage: "movetoworkspace <1-10> [focus]")
+            if args.count == 2 && args[1] != "focus" {
+                throw fail("invalid movetoworkspace option '\(args[1])' (expected focus)")
+            }
+            return .sendToWorkspace(try workspace(args[0]), follow: args.count == 2)
         case "reload":
             try requireArgCount(0...0, usage: "reload")
             return .reloadConfig

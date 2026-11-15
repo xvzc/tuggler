@@ -11,7 +11,7 @@ public enum Command: Equatable, Sendable {
     case toggleFullscreen
     case close                                     // presses the focused window's close button
     case workspace(WorkspaceIndex)
-    case sendToWorkspace(WorkspaceIndex)
+    case sendToWorkspace(WorkspaceIndex, follow: Bool = false)  // follow: switch there, focus the window
     case exec(String)                              // /bin/sh -c
     case reloadConfig
 }

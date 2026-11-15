@@ -341,14 +341,48 @@ final class AppConnection: @unchecked Sendable {
         case .focus:
             focus(element)
         case .close(let id):
-            guard let button = element.element(kAXCloseButtonAttribute) else {
-                axLog.info("close: window \(id) has no close button")
-                return true
-            }
-            let error = AXUIElementPerformAction(button, kAXPressAction as CFString)
-            if error != .success { axLog.warning("close: pressing window \(id)'s close button failed (\(error.rawValue))") }
+            close(id, element)
         }
         return true
+    }
+
+    /// Presses the window's close button. Windows without one (e.g. WezTerm with
+    /// `window_decorations = "RESIZE"`) get the app's Cmd+W menu item instead, but only while they are the
+    /// app's focused window, since that item acts on the focused window. Like pressing Cmd+W, that may close
+    /// a tab rather than the window.
+    private func close(_ id: WindowID, _ window: AXUIElement) {
+        if let button = window.element(kAXCloseButtonAttribute) {
+            let error = AXUIElementPerformAction(button, kAXPressAction as CFString)
+            if error != .success { axLog.warning("close: pressing window \(id)'s close button failed (\(error.rawValue))") }
+            return
+        }
+        guard let focused = appElement.element(kAXFocusedWindowAttribute), CFEqual(focused, window) else {
+            axLog.info("close: window \(id) has no close button and is not its app's focused window")
+            return
+        }
+        guard let item = appElement.element(kAXMenuBarAttribute).flatMap({ Self.commandWMenuItem(in: $0, depth: 0) })
+        else {
+            axLog.info("close: window \(id) has no close button and its app has no Cmd+W menu item")
+            return
+        }
+        let error = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        if error != .success { axLog.warning("close: pressing the Cmd+W menu item for window \(id) failed (\(error.rawValue))") }
+    }
+
+    /// The enabled menu item whose shortcut is plain Cmd+W, searched through the menu bar's menus.
+    private static func commandWMenuItem(in element: AXUIElement, depth: Int) -> AXUIElement? {
+        guard depth < 4 else { return nil }
+        for child in element.elements(kAXChildrenAttribute) ?? [] {
+            if child.string(kAXRoleAttribute) == kAXMenuItemRole,
+                child.string(kAXMenuItemCmdCharAttribute)?.uppercased() == "W",
+                (child.copyAttribute(kAXMenuItemCmdModifiersAttribute) as? NSNumber)?.intValue == 0,
+                child.bool(kAXEnabledAttribute) != false
+            {
+                return child
+            }
+            if let found = commandWMenuItem(in: child, depth: depth + 1) { return found }
+        }
+        return nil
     }
 
     /// Returns the read-back frame, or nil when a write or the read-back failed.

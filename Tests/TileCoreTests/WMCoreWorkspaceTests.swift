@@ -106,6 +106,17 @@ private func isClose(_ a: Rect?, _ b: Rect) -> Bool {
         #expect(shown.focused == [2])
     }
 
+    @Test func sendWithFollowSwitchesAndFocusesTheMovedWindow() {
+        var core = twoWindowCore()
+        let effects = core.perform(.sendToWorkspace(Fixture.ws2, follow: true))
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(effects.setFrames == [2: Fixture.visible])
+        #expect(effects.setPositions.keys.sorted() == [1])
+        #expect(effects.focused == [2])
+        #expect(core.state.focused == 2)
+        #expect(core.state.workspaces[Fixture.ws2]?.tree.leaves == [2])
+    }
+
     @Test func sendInsertsIntoTargetWorkspaceTree() {
         var core = twoWindowCore()
         _ = core.settle(core.perform(.sendToWorkspace(Fixture.ws2)))  // window 2 → workspace 2

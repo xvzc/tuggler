@@ -29,8 +29,9 @@ extension WMCore {
     }
 
     /// Moves the focused window to `index` (parked there while it is inactive) and focuses the window that
-    /// takes over its place (tile itself when none is left).
-    mutating func send(to index: WorkspaceIndex) -> [Effect] {
+    /// takes over its place (tile itself when none is left). With `follow`, switches to `index` instead and
+    /// focuses the moved window there.
+    mutating func send(to index: WorkspaceIndex, follow: Bool = false) -> [Effect] {
         guard let id = state.focused, let window = state.windows[id], window.workspace != index,
             state.workspaces[index] != nil
         else { return [] }
@@ -43,6 +44,7 @@ extension WMCore {
         if state.workspaces[index]?.tree.contains(id) == true {
             state.workspaces[index]?.lastFocusedTiled = id
         }
+        if follow && source == state.activeWorkspace { return switchWorkspace(to: index, emitFocus: true) }
         var effects = reconcile()
         if source == state.activeWorkspace {
             if let next = successor(in: source, vacating: vacated) {
