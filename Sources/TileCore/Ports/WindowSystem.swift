@@ -16,6 +16,7 @@ public enum WindowOp: Equatable, Sendable {
     case setFrame(WindowID, Rect)
     case setPosition(WindowID, Point)
     case focus(WindowID)
+    case close(WindowID)
 }
 
 @MainActor public protocol WindowSystem: AnyObject {

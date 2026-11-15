@@ -37,6 +37,19 @@ import Testing
         #expect(core.perform(.focus(.east)).isEmpty)
     }
 
+    // MARK: - close
+
+    @Test func closeTargetsTheFocusedWindow() {
+        var core = Fixture.threeWindows(focused: 2)
+        #expect(core.perform(.close) == [.close(2)])
+    }
+
+    @Test func closeWithoutFocusedWindowDoesNothing() {
+        var core = Fixture.threeWindows()
+        _ = core.handle(.windowFocused(nil))
+        #expect(core.perform(.close).isEmpty)
+    }
+
     // MARK: - swap
 
     @Test func swapExchangesLeavesAndKeepsFocusOnMovedWindow() {

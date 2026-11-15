@@ -22,6 +22,7 @@ import Testing
         ("workspace 3", .workspace(ws3)),
         ("send 3", .sendToWorkspace(ws3)),
         ("reload", .reloadConfig),
+        ("close", .close),
         ("  focus   west  ", .focus(.west)),
     ]
     for (input, expected) in cases {

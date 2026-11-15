@@ -160,6 +160,8 @@ import TileCore
                 if !isPaused { ops.append(.setPosition(id, point)) }
             case .focus(let id):
                 if !isPaused { ops.append(.focus(id)) }
+            case .close(let id):
+                if !isPaused { ops.append(.close(id)) }
             case .focusNone:
                 if !isPaused { focusesSelf = true }
             case .preselPreview(let rect):

@@ -30,6 +30,7 @@ public enum Effect: Equatable, Sendable {
     case setFrame(WindowID, Rect)
     case setPosition(WindowID, Point)  // park
     case focus(WindowID)
+    case close(WindowID)  // press the window's close button; the app decides (e.g. a save prompt)
     case focusNone  // no managed window should have focus; make tile itself frontmost
     case preselPreview(Rect?)
     case exec(String)
@@ -124,6 +125,7 @@ public struct WMCore: Sendable {
         case .balance: transformActiveTree { $0.balance() }
         case .toggleFloat: toggleFloat()
         case .toggleFullscreen: toggleFullscreen()
+        case .close: state.focused.flatMap { state.windows[$0] != nil ? [.close($0)] : nil } ?? []
         }
     }
 

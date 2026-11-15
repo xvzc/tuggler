@@ -9,6 +9,7 @@ public enum Command: Equatable, Sendable {
     case balance
     case toggleFloat
     case toggleFullscreen
+    case close                                     // presses the focused window's close button
     case workspace(WorkspaceIndex)
     case sendToWorkspace(WorkspaceIndex)
     case exec(String)                              // /bin/sh -c

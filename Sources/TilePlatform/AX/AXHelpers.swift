@@ -12,7 +12,7 @@ let axEnhancedUserInterfaceAttribute = "AXEnhancedUserInterface"
 extension WindowOp {
     var windowID: WindowID {
         switch self {
-        case .setFrame(let id, _), .setPosition(let id, _), .focus(let id): id
+        case .setFrame(let id, _), .setPosition(let id, _), .focus(let id), .close(let id): id
         }
     }
 }

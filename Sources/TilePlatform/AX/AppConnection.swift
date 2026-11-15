@@ -37,6 +37,7 @@ final class AppConnection: @unchecked Sendable {
     private var fullscreenRecheckTimers: [WindowID: CFRunLoopTimer] = [:]
     private var pendingFrameOps: [WindowID: WindowOp] = [:]
     private var pendingFocus: WindowID?
+    private var pendingCloses: [WindowID] = []
     private var drainScheduled = false
     private var stopped = false
     /// True once `.appLaunched` is emitted; no other window event is emitted before it.
@@ -100,6 +101,7 @@ final class AppConnection: @unchecked Sendable {
                 switch op {
                 case .setFrame(let id, _), .setPosition(let id, _): pendingFrameOps[id] = op
                 case .focus(let id): pendingFocus = id
+                case .close(let id): pendingCloses.append(id)
                 }
             }
             scheduleDrain()
@@ -313,10 +315,13 @@ final class AppConnection: @unchecked Sendable {
         drainScheduled = false
         let frameOps = pendingFrameOps
         let focus = pendingFocus
+        let closes = pendingCloses
         pendingFrameOps = [:]
         pendingFocus = nil
+        pendingCloses = []
         for op in frameOps.values { execute(op, reportFrame: true) }
         if let focus { execute(.focus(focus), reportFrame: false) }
+        for id in closes { execute(.close(id), reportFrame: false) }
     }
 
     /// Returns whether the op ran against a tracked window (not whether the app accepted it).
@@ -335,6 +340,13 @@ final class AppConnection: @unchecked Sendable {
             }
         case .focus:
             focus(element)
+        case .close(let id):
+            guard let button = element.element(kAXCloseButtonAttribute) else {
+                axLog.info("close: window \(id) has no close button")
+                return true
+            }
+            let error = AXUIElementPerformAction(button, kAXPressAction as CFString)
+            if error != .success { axLog.warning("close: pressing window \(id)'s close button failed (\(error.rawValue))") }
         }
         return true
     }

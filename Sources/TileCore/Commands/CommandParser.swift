@@ -96,6 +96,9 @@ public enum CommandParser {
         case "reload":
             try requireArgCount(0...0, usage: "reload")
             return .reloadConfig
+        case "close":
+            try requireArgCount(0...0, usage: "close")
+            return .close
         case "exec":
             // The shell command is everything after "exec" and its separating whitespace, verbatim.
             let rest = trimmedLeading.dropFirst(name.count).drop(while: \.isWhitespace)
