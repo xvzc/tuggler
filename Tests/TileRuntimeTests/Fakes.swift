@@ -1,0 +1,70 @@
+import TileConfig
+import TileCore
+
+@MainActor final class FakeWindowSystem: WindowSystem {
+    var monitors: [Monitor]
+    var onEvent: (@MainActor (WindowEvent) -> Void)?
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+    /// Every non-blocking batch, in call order.
+    private(set) var performed: [[WindowOp]] = []
+    /// Every blocking batch with its deadline.
+    private(set) var performedSync: [(ops: [WindowOp], deadline: Duration)] = []
+
+    init(monitors: [Monitor]) { self.monitors = monitors }
+
+    var allPerformedOps: [WindowOp] { performed.flatMap { $0 } }
+
+    func clearRecording() {
+        performed = []
+        performedSync = []
+    }
+
+    func emit(_ event: WindowEvent) { onEvent?(event) }
+
+    func start(onEvent: @escaping @MainActor (WindowEvent) -> Void) {
+        startCount += 1
+        self.onEvent = onEvent
+    }
+    func stop() { stopCount += 1 }
+    func currentMonitors() -> [Monitor] { monitors }
+    func currentWindows() -> [WindowInfo] { [] }
+    func perform(_ ops: [WindowOp]) { performed.append(ops) }
+    func performSync(_ ops: [WindowOp], deadline: Duration) -> Int {
+        performedSync.append((ops, deadline))
+        return ops.count
+    }
+}
+
+@MainActor final class FakeOverlay: OverlayPresenting {
+    private(set) var shown: [Rect?] = []
+    func showPresel(_ rect: Rect?) { shown.append(rect) }
+}
+
+@MainActor final class FakeShell: ShellRunning {
+    private(set) var commands: [String] = []
+    func run(_ command: String) { commands.append(command) }
+}
+
+@MainActor final class FakeHiddenStore: HiddenStateStoring {
+    var records: [HiddenWindowRecord]
+    private(set) var saves: [[HiddenWindowRecord]] = []
+    private(set) var clearCount = 0
+
+    init(records: [HiddenWindowRecord] = []) { self.records = records }
+
+    func load() -> [HiddenWindowRecord] { records }
+    func save(_ records: [HiddenWindowRecord]) {
+        saves.append(records)
+        self.records = records
+    }
+    func clear() {
+        clearCount += 1
+        records = []
+    }
+}
+
+@MainActor final class FakeKeymapSink: KeymapSink {
+    private(set) var updates: [(keymap: Keymap?, enabled: Bool)] = []
+    func update(keymap: Keymap?, enabled: Bool) { updates.append((keymap, enabled)) }
+}

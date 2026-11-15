@@ -1,0 +1,228 @@
+import Testing
+import TileConfig
+import TileCore
+
+@testable import TileRuntime
+
+@MainActor
+private struct Harness {
+    static let frame = Rect(x: 0, y: 0, width: 1440, height: 900)
+    static let monitor = Monitor(
+        id: MonitorID(rawValue: 1), frame: frame, visibleFrame: Rect(x: 0, y: 25, width: 1440, height: 875),
+        isMain: true)
+    static let traits = WindowTraits(
+        role: "AXWindow", subrole: "AXStandardWindow", isSizeSettable: true, hasFullscreenButton: true,
+        hasZoomButton: true, isModal: false)
+    static let altA = KeyCombo(keyCode: 0, modifiers: .alt)
+    static let ws1 = WorkspaceIndex(1)!
+    static let ws2 = WorkspaceIndex(2)!
+    static let ws3 = WorkspaceIndex(3)!
+
+    let windowSystem = FakeWindowSystem(monitors: [monitor])
+    let overlay = FakeOverlay()
+    let shell = FakeShell()
+    let store: FakeHiddenStore
+    let sink = FakeKeymapSink()
+    let controller: WMController
+
+    static var config: TileConfig {
+        TileConfig(core: ConfigLoader.defaults.core, keymap: Keymap(bindings: [altA: .workspace(ws2)]))
+    }
+
+    init(records: [HiddenWindowRecord] = []) {
+        store = FakeHiddenStore(records: records)
+        controller = WMController(
+            windowSystem: windowSystem, overlay: overlay, shell: shell, hiddenStore: store, keymapSink: sink,
+            config: Self.config, logger: { _, _ in })
+    }
+
+    static func app(_ pid: ProcessID) -> AppInfo { AppInfo(pid: pid, bundleID: "com.example.\(pid)", name: nil) }
+
+    static func window(
+        _ id: WindowID, pid: ProcessID = 100, frame: Rect = Rect(x: 100, y: 100, width: 400, height: 300)
+    ) -> WindowInfo {
+        WindowInfo(
+            id: id, pid: pid, bundleID: "com.example.\(pid)", appName: nil, title: "", frame: frame,
+            traits: traits, isMinimized: false, isNativeFullscreen: false)
+    }
+
+    /// Started controller with windows 1...3 of pid 100 adopted and the recording cleared.
+    static func withThreeWindows() -> Harness {
+        let harness = Harness()
+        harness.controller.start()
+        harness.windowSystem.emit(.appLaunched(app(100), windows: [window(1), window(2), window(3)]))
+        harness.windowSystem.clearRecording()
+        return harness
+    }
+
+    var setFrameIDs: Set<WindowID> {
+        Set(windowSystem.allPerformedOps.compactMap { if case .setFrame(let id, _) = $0 { id } else { nil } })
+    }
+
+    var setPositionIDs: Set<WindowID> {
+        Set(windowSystem.allPerformedOps.compactMap { if case .setPosition(let id, _) = $0 { id } else { nil } })
+    }
+}
+
+@MainActor
+@Test func startupWithThreeWindowsWritesFrames() {
+    let harness = Harness()
+    harness.controller.start()
+    harness.windowSystem.emit(
+        .appLaunched(Harness.app(100), windows: [Harness.window(1), Harness.window(2), Harness.window(3)]))
+    #expect(harness.windowSystem.startCount == 1)
+    #expect(harness.setFrameIDs == [1, 2, 3])
+    #expect(harness.sink.updates.last?.enabled == true)
+    #expect(harness.sink.updates.last?.keymap == Harness.config.keymap)
+}
+
+@MainActor
+@Test func recoveryRestoresParkedWindowOfLaunchedAppOnly() {
+    let parkedOrigin = Point(x: 1439, y: 100)
+    let restore = Rect(x: 200, y: 200, width: 400, height: 300)
+    let records = [
+        HiddenWindowRecord(windowID: 1, pid: 100, bundleID: nil, parkedOrigin: parkedOrigin, restoreFrame: restore),
+        HiddenWindowRecord(windowID: 9, pid: 200, bundleID: nil, parkedOrigin: parkedOrigin, restoreFrame: restore),
+    ]
+    let harness = Harness(records: records)
+    harness.controller.start()
+    let parkedFrame = Rect(origin: parkedOrigin, size: Size(width: 400, height: 300))
+
+    harness.windowSystem.emit(.appLaunched(Harness.app(100), windows: [Harness.window(1, frame: parkedFrame)]))
+    // Recovery writes come before the adoption writes.
+    #expect(harness.windowSystem.performed.first?.first == .setFrame(1, restore))
+    #expect(harness.windowSystem.allPerformedOps.contains(.setFrame(9, restore)) == false)
+
+    // The record was consumed: the same app reporting again restores nothing a second time.
+    harness.windowSystem.clearRecording()
+    harness.windowSystem.emit(.appLaunched(Harness.app(100), windows: [Harness.window(1, frame: parkedFrame)]))
+    #expect(harness.windowSystem.allPerformedOps.contains(.setFrame(1, restore)) == false)
+}
+
+@MainActor
+@Test func pendingRecordsSurviveCorePersistenceUntilTheirAppTerminates() {
+    let record = HiddenWindowRecord(
+        windowID: 9, pid: 200, bundleID: nil, parkedOrigin: Point(x: 1439, y: 100),
+        restoreFrame: Rect(x: 0, y: 0, width: 10, height: 10))
+    let harness = Harness(records: [record])
+    harness.controller.start()
+    harness.windowSystem.emit(.appLaunched(Harness.app(100), windows: [Harness.window(1), Harness.window(2)]))
+    harness.controller.perform(.workspace(Harness.ws2))
+    let saved = harness.store.saves.last
+    #expect(saved?.contains(record) == true)
+    #expect(saved?.contains { $0.pid == 100 } == true)
+
+    harness.windowSystem.emit(.appTerminated(200))
+    harness.controller.perform(.workspace(Harness.ws1))
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(harness.store.saves.last?.contains(record) == false)
+}
+
+@MainActor
+@Test func workspaceSwitchParksWindows() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(harness.setPositionIDs == [1, 2, 3])
+    #expect(harness.store.saves.last?.count == 3)
+}
+
+@MainActor
+@Test func pauseRestoresParkedWindowsAndBlocksWrites() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.workspace(Harness.ws2))
+    harness.windowSystem.clearRecording()
+
+    harness.controller.setPaused(true)
+    let sync = harness.windowSystem.performedSync
+    #expect(sync.count == 1)
+    #expect(sync.first?.deadline == .seconds(2))
+    let restoredIDs = (sync.first?.ops ?? []).compactMap { op -> WindowID? in
+        if case .setFrame(let id, _) = op { id } else { nil }
+    }
+    #expect(Set(restoredIDs) == [1, 2, 3])
+    #expect(harness.sink.updates.last?.enabled == false)
+    #expect(harness.sink.updates.last?.keymap == nil)
+    #expect(harness.windowSystem.stopCount == 0)
+
+    harness.controller.perform(.workspace(Harness.ws1))
+    harness.windowSystem.emit(.windowCreated(Harness.window(4)))
+    #expect(harness.windowSystem.performed.isEmpty)
+
+    harness.controller.setPaused(false)
+    #expect(harness.sink.updates.last?.enabled == true)
+    #expect(harness.sink.updates.last?.keymap == Harness.config.keymap)
+    #expect(harness.setFrameIDs == [1, 2, 3, 4])
+}
+
+@MainActor
+@Test func resumeParksInactiveWorkspaces() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.workspace(Harness.ws2))
+    harness.controller.setPaused(true)
+    harness.windowSystem.clearRecording()
+    harness.controller.setPaused(false)
+    #expect(harness.setPositionIDs == [1, 2, 3])
+    #expect(harness.windowSystem.startCount == 1)
+}
+
+@MainActor
+@Test func shutdownRestoresAllAndClearsStoreOnce() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.workspace(Harness.ws2))
+    harness.controller.shutdown()
+    harness.controller.shutdown()
+    #expect(harness.windowSystem.performedSync.count == 1)
+    #expect(harness.windowSystem.performedSync.first?.ops.count == 3)
+    #expect(harness.store.clearCount == 1)
+    #expect(harness.store.records.isEmpty)
+    #expect(harness.sink.updates.last?.enabled == false)
+}
+
+@MainActor
+@Test func badConfigKeepsKeymapAndSetsError() {
+    let harness = Harness.withThreeWindows()
+    var statuses: [ControllerStatus] = []
+    harness.controller.onStatusChange = { statuses.append($0) }
+    let updatesBefore = harness.sink.updates.count
+
+    let errors = ConfigErrorList(errors: [ConfigError(path: "keys.alt-q", message: "bad")])
+    harness.controller.applyConfig(.failure(errors))
+
+    #expect(harness.controller.lastConfigError == errors)
+    #expect(harness.sink.updates.count == updatesBefore)
+    #expect(harness.sink.updates.last?.keymap == Harness.config.keymap)
+    #expect(statuses.last?.configError == "keys.alt-q: bad")
+
+    let newKeymap = Keymap(bindings: [KeyCombo(keyCode: 1, modifiers: .cmd): .balance])
+    harness.controller.applyConfig(.success(TileConfig(core: ConfigLoader.defaults.core, keymap: newKeymap)))
+    #expect(harness.controller.lastConfigError == nil)
+    #expect(harness.sink.updates.last?.keymap == newKeymap)
+    #expect(statuses.last?.configError == nil)
+}
+
+@MainActor
+@Test func execIsRoutedToShell() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.exec("open -a Terminal"))
+    #expect(harness.shell.commands == ["open -a Terminal"])
+}
+
+@MainActor
+@Test func reloadInvokesCallback() {
+    let harness = Harness.withThreeWindows()
+    var reloads = 0
+    harness.controller.onReloadRequested = { reloads += 1 }
+    harness.controller.perform(.reloadConfig)
+    #expect(reloads == 1)
+}
+
+@MainActor
+@Test func statusReportsActiveWorkspace() {
+    let harness = Harness()
+    var statuses: [ControllerStatus] = []
+    harness.controller.onStatusChange = { statuses.append($0) }
+    harness.controller.start()
+    harness.controller.perform(.workspace(Harness.ws3))
+    #expect(statuses.first?.activeWorkspace == Harness.ws1)
+    #expect(statuses.last?.activeWorkspace == Harness.ws3)
+}
