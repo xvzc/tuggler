@@ -51,7 +51,8 @@ public struct ManagedWindow: Equatable, Sendable {
     public var lastRequested: Rect?
     public var lastObserved: Rect
     public var visibility: WindowVisibility
-    /// Re-applies of the target frame still allowed after external changes; reset with each new target.
+    /// Re-applies of the target frame still allowed after external changes; reset with each new target and
+    /// whenever the window is seen settled at its target.
     var reapplyBudget = WMCore.reapplyBudget
 
     public init(

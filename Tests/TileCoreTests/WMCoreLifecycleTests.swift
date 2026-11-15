@@ -125,6 +125,36 @@ import Testing
         #expect(Set(core.state.windows.keys) == [2])
     }
 
+    @Test func destroyingFocusedWindowFocusesWindowTakingItsArea() {
+        var core = Fixture.threeWindows(focused: 1)
+        let effects = core.handle(.windowDestroyed(1))
+        #expect(effects.setFrames == [3: Fixture.left])
+        #expect(effects.last == .focus(3))
+        #expect(core.state.focused == 3)
+    }
+
+    @Test func destroyingUnfocusedWindowKeepsFocus() {
+        var core = Fixture.threeWindows(focused: 2)
+        #expect(core.handle(.windowDestroyed(1)).focused.isEmpty)
+        #expect(core.state.focused == 2)
+    }
+
+    @Test func destroyingLastFocusedTiledWindowFocusesFloatingWindow() {
+        var core = Fixture.core()
+        _ = core.handle(.windowCreated(Fixture.window(1)))
+        _ = core.handle(.windowCreated(Fixture.window(2, traits: Fixture.dialog)))
+        _ = core.handle(.windowFocused(1))
+        #expect(core.handle(.windowDestroyed(1)).focused == [2])
+    }
+
+    @Test func terminatingFocusedAppFocusesSuccessor() {
+        var core = Fixture.threeWindows(focused: 1, pids: [1: 10, 3: 10])
+        let effects = core.handle(.appTerminated(10))
+        #expect(effects.setFrames == [2: Fixture.visible])
+        #expect(effects.last == .focus(2))
+        #expect(core.state.focused == 2)
+    }
+
     @Test func minimizeLeavesTreeAndUnminimizeReinserts() {
         var core = Fixture.core()
         _ = core.handle(.windowCreated(Fixture.window(1)))

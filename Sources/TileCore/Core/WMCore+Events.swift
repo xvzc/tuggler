@@ -71,16 +71,29 @@ extension WMCore {
     mutating func appTerminated(_ pid: ProcessID) -> [Effect] {
         let ids = state.windows.filter { $0.value.info.pid == pid }.keys
         guard !ids.isEmpty else { return [] }
-        for id in ids { unmanage(id) }
-        return reconcile()
+        return unmanage(Set(ids))
     }
 
     mutating func windowDestroyed(_ id: WindowID) -> [Effect] {
         recoveredFrames[id] = nil
         if state.ignored.remove(id) != nil { return [] }
         guard state.windows[id] != nil else { return [] }
-        unmanage(id)
-        return reconcile()
+        return unmanage([id])
+    }
+
+    /// Forgets the windows. When one of them had focus on the active workspace, the window taking over its
+    /// area gets focus.
+    private mutating func unmanage(_ ids: Set<WindowID>) -> [Effect] {
+        let lostFocus = state.focused.flatMap { ids.contains($0) ? state.windows[$0] : nil }
+        for id in ids.sorted() { unmanage(id) }
+        var effects = reconcile()
+        if let lostFocus, let active = state.activeWorkspace, lostFocus.workspace == active,
+            let next = successor(in: active, vacating: lostFocus.lastRequested ?? lostFocus.lastObserved)
+        {
+            focusChanged(to: next)
+            effects.append(.focus(next))
+        }
+        return effects
     }
 
     private mutating func unmanage(_ id: WindowID) {
@@ -127,12 +140,14 @@ extension WMCore {
 
     /// Feedback suppression: reports matching our last request or the last observed frame are ignored.
     /// A real change to a floating window is adopted as its new frame; a laid-out window gets its target
-    /// re-applied while its re-apply budget lasts.
+    /// re-applied while its re-apply budget lasts. A window seen settled at its target gets its budget back,
+    /// so every user drag snaps back while an app that keeps fighting the target is re-applied only once.
     mutating func windowFrameChanged(_ id: WindowID, _ frame: Rect) -> [Effect] {
         guard var window = state.windows[id], window.isLaidOut else { return [] }
         if let requested = window.lastRequested,
             requested.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance)
         {
+            state.windows[id]?.reapplyBudget = Self.reapplyBudget
             return []
         }
         if window.lastObserved.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance) { return [] }
@@ -150,7 +165,8 @@ extension WMCore {
     }
 
     /// A write's read-back. For a shown window only the answer to the latest request updates the observed
-    /// frame; for a parked window the actual park origin is recorded.
+    /// frame, and one that landed at the target restores the re-apply budget; for a parked window the actual
+    /// park origin is recorded.
     mutating func frameApplied(_ id: WindowID, requested: Rect, actual: Rect?) -> [Effect] {
         guard let window = state.windows[id] else { return [] }
         guard let actual else {
@@ -164,6 +180,9 @@ extension WMCore {
                 last.isApproximatelyEqual(to: requested, tolerance: Self.layoutTolerance)
             else { return [] }
             state.windows[id]?.lastObserved = actual
+            if actual.isApproximatelyEqual(to: last, tolerance: Self.feedbackTolerance) {
+                state.windows[id]?.reapplyBudget = Self.reapplyBudget
+            }
             return []
         }
     }

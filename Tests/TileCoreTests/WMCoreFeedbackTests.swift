@@ -35,6 +35,34 @@ import Testing
         #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 80))).isEmpty)
     }
 
+    @Test func repeatedDragsEachSnapBack() {
+        var core = settledCore()
+        for delta in [50.0, 80.0, 120.0] {
+            let effects = core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: delta)))
+            #expect(effects == [.setFrame(1, Fixture.visible)])
+            // The re-applied write lands at the target.
+            _ = core.settle(effects)
+        }
+    }
+
+    @Test func frameReportAtTargetRestoresReapplyBudget() {
+        var core = settledCore()
+        _ = core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 50)))
+        #expect(core.state.windows[1]?.reapplyBudget == 0)
+        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 1))).isEmpty)
+        #expect(core.state.windows[1]?.reapplyBudget == 1)
+        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 60))) == [.setFrame(1, Fixture.visible)])
+    }
+
+    @Test func readBackAwayFromTargetKeepsBudgetSpent() {
+        var core = settledCore()
+        let effects = core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 50)))
+        let enforced = Rect(x: 0, y: 25, width: 1000, height: 875)
+        _ = core.handle(.frameApplied(1, requested: effects.setFrames[1]!, actual: enforced))
+        #expect(core.state.windows[1]?.reapplyBudget == 0)
+        #expect(core.handle(.windowFrameChanged(1, moved(enforced, by: 30))).isEmpty)
+    }
+
     @Test func newTargetResetsReapplyBudget() {
         var core = settledCore()
         _ = core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 50)))

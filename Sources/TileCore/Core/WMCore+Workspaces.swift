@@ -128,7 +128,7 @@ extension WMCore {
 
     /// The window that takes over a vacated area: the tiled window now overlapping it most (the first in
     /// tree order among equals), else the most recently added floating window.
-    private func successor(in index: WorkspaceIndex, vacating vacated: Rect) -> WindowID? {
+    func successor(in index: WorkspaceIndex, vacating vacated: Rect) -> WindowID? {
         guard let workspace = state.workspaces[index] else { return nil }
         let frames = state.managedMonitor.map { tiledFrames(of: workspace.tree, on: $0.monitor) } ?? [:]
         var best: (id: WindowID, overlap: Double)?

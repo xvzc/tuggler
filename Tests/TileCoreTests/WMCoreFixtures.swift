@@ -40,6 +40,20 @@ enum Fixture {
 
     static let left = Rect(x: 0, y: 25, width: 720, height: 875)
     static let right = Rect(x: 720, y: 25, width: 720, height: 875)
+
+    /// Three settled tiled windows: 1 top left, 3 bottom left, 2 on the right (see `topLeft`,
+    /// `bottomLeft`, `right`), with `focused` focused.
+    static func threeWindows(focused: WindowID = 1, pids: [WindowID: ProcessID] = [:]) -> WMCore {
+        var core = core()
+        for id: WindowID in [1, 2, 3] {
+            _ = core.settle(core.handle(.windowCreated(window(id, pid: pids[id] ?? 100))))
+        }
+        _ = core.handle(.windowFocused(focused))
+        return core
+    }
+
+    static let topLeft = Rect(x: 0, y: 25, width: 720, height: 438)
+    static let bottomLeft = Rect(x: 0, y: 463, width: 720, height: 437)
 }
 
 extension [Effect] {

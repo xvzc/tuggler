@@ -42,7 +42,8 @@ public struct WMCore: Sendable {
     static let layoutTolerance = 0.5
     /// Frame reports this close to a requested or observed frame are our own writes echoing back.
     static let feedbackTolerance = 2.0
-    /// How often a shown window's target is re-applied after external changes before tile gives up.
+    /// How often a shown window's target is re-applied after external changes before tile gives up, until
+    /// the window is seen at its target again.
     static let reapplyBudget = 1
     /// Points of a parked window left on screen.
     static let parkReveal = 1.0
@@ -91,10 +92,16 @@ public struct WMCore: Sendable {
         case .sendToWorkspace(let index): send(to: index)
         case .exec(let command): [.exec(command)]
         case .reloadConfig: [.reloadConfig]
-        case .focus, .swap, .resize, .presel, .preselCancel, .rotate, .flip, .balance, .toggleFloat,
-            .toggleFullscreen:
-            // Tiling commands on the active workspace are not handled yet.
-            []
+        case .focus(let direction): focusNeighbor(direction)
+        case .swap(let direction): swapWithNeighbor(direction)
+        case .resize(let direction, let delta): resizeFocused(direction, delta: delta)
+        case .presel(let direction, let ratio): preselFocused(direction, ratio: ratio)
+        case .preselCancel: cancelPresel()
+        case .rotate(let rotation): transformActiveTree { $0.rotate(rotation) }
+        case .flip(let axis): transformActiveTree { $0.flip(axis) }
+        case .balance: transformActiveTree { $0.balance() }
+        case .toggleFloat: toggleFloat()
+        case .toggleFullscreen: toggleFullscreen()
         }
     }
 
