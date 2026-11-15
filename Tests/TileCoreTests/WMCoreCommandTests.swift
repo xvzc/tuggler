@@ -138,7 +138,8 @@ import Testing
 
     @Test func treeCommandsOnEmptyWorkspaceDoNothing() {
         var core = Fixture.core()
-        #expect(core.perform(.rotate(.cw90)).isEmpty)
+        // The first reconcile always persists the (empty) parked set.
+        #expect(core.perform(.rotate(.cw90)) == [.persistHidden([])])
         #expect(core.perform(.flip(.vertical)).isEmpty)
         #expect(core.perform(.balance).isEmpty)
     }

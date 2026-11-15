@@ -66,6 +66,7 @@ extension WMCore {
         }
         state.windows[info.id] = window
         addToWorkspace(info.id, workspace)
+        if workspace != state.activeWorkspace { openedInBackground.insert(info.id) }
     }
 
     mutating func appTerminated(_ pid: ProcessID) -> [Effect] {
@@ -99,15 +100,19 @@ extension WMCore {
     private mutating func unmanage(_ id: WindowID) {
         removeFromWorkspace(id)
         state.windows[id] = nil
+        openedInBackground.remove(id)
         if state.focused == id { state.focused = nil }
     }
 
-    /// An external focus change to a window on an inactive workspace switches to that workspace.
+    /// An external focus change to a window on an inactive workspace switches to that workspace, except for
+    /// a window still in `openedInBackground`, whose focus reports are ignored.
     mutating func windowFocused(_ id: WindowID?) -> [Effect] {
         guard let id, let window = state.windows[id] else {
             state.focused = nil
             return []
         }
+        if openedInBackground.contains(id) { return [] }
+        openedInBackground.removeAll()
         focusChanged(to: id)
         guard window.workspace != state.activeWorkspace, window.isParkable else { return [] }
         return switchWorkspace(to: window.workspace, emitFocus: false)
@@ -120,7 +125,7 @@ extension WMCore {
         state.windows[id]?.isMinimized = isMinimized
         state.windows[id]?.lastRequested = nil
         if !isMinimized { insertIntoTreeIfShown(id) }
-        return reconcile()
+        return switchToFocusedWindowsWorkspace(id) ?? reconcile()
     }
 
     /// Natively fullscreen windows leave the tree and return to it when they leave native fullscreen.
@@ -130,7 +135,17 @@ extension WMCore {
         state.windows[id]?.isNativeFullscreen = isFullscreen
         state.windows[id]?.lastRequested = nil
         if !isFullscreen { insertIntoTreeIfShown(id) }
-        return reconcile()
+        return switchToFocusedWindowsWorkspace(id) ?? reconcile()
+    }
+
+    /// A focused window coming back on screen (unminimized, out of native fullscreen) on an inactive
+    /// workspace switches to that workspace rather than being parked. Its focus report may have arrived
+    /// first and not switched, because the window could not be parked or shown at that time.
+    private mutating func switchToFocusedWindowsWorkspace(_ id: WindowID) -> [Effect]? {
+        guard state.focused == id, let window = state.windows[id], window.isParkable,
+            window.workspace != state.activeWorkspace
+        else { return nil }
+        return switchWorkspace(to: window.workspace, emitFocus: false)
     }
 
     mutating func windowTitleChanged(_ id: WindowID, _ title: String) -> [Effect] {
@@ -142,6 +157,8 @@ extension WMCore {
     /// A real change to a floating window is adopted as its new frame; a laid-out window gets its target
     /// re-applied while its re-apply budget lasts. A window seen settled at its target gets its budget back,
     /// so every user drag snaps back while an app that keeps fighting the target is re-applied only once.
+    /// While a floating window's own write awaits its read-back, its reports are ignored: a resize moves the
+    /// window before sizing it, and that intermediate frame must not become its floating frame.
     mutating func windowFrameChanged(_ id: WindowID, _ frame: Rect) -> [Effect] {
         guard var window = state.windows[id], window.isLaidOut else { return [] }
         if let requested = window.lastRequested,
@@ -150,23 +167,28 @@ extension WMCore {
             state.windows[id]?.reapplyBudget = Self.reapplyBudget
             return []
         }
+        let isFreeFloating = window.mode == .floating && !window.isWMFullscreen
+        if isFreeFloating && window.lastRequested != nil && window.frameWrite != .settled { return [] }
         if window.lastObserved.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance) { return [] }
         window.lastObserved = frame
+        if window.frameWrite == .awaitingReadBack { window.frameWrite = .changedSinceWrite }
         var effects: [Effect] = []
-        if window.mode == .floating && !window.isWMFullscreen {
+        if isFreeFloating {
             window.lastRequested = frame
             window.floatingFrame = state.managedMonitor.map { UnitRect(frame, in: $0.monitor.frame) }
         } else if let target = window.lastRequested, window.reapplyBudget > 0 {
             window.reapplyBudget -= 1
+            window.frameWrite = .awaitingReadBack
             effects.append(.setFrame(id, target))
         }
         state.windows[id] = window
         return effects
     }
 
-    /// A write's read-back. For a shown window only the answer to the latest request updates the observed
-    /// frame, and one that landed at the target restores the re-apply budget; for a parked window the actual
-    /// park origin is recorded.
+    /// A write's read-back. For a shown window only the answer to the latest request counts, and only when no
+    /// external change was reported after that write: it updates the observed frame, restores the re-apply
+    /// budget when it landed at the target, and otherwise becomes a floating window's frame. For a parked
+    /// window the actual park origin is recorded.
     mutating func frameApplied(_ id: WindowID, requested: Rect, actual: Rect?) -> [Effect] {
         guard let window = state.windows[id] else { return [] }
         guard let actual else {
@@ -176,12 +198,19 @@ extension WMCore {
         case .parked:
             return parkApplied(id, requested: requested, actual: actual)
         case .shown:
-            guard let last = window.lastRequested,
+            guard var window = state.windows[id], let last = window.lastRequested,
                 last.isApproximatelyEqual(to: requested, tolerance: Self.layoutTolerance)
             else { return [] }
-            state.windows[id]?.lastObserved = actual
+            defer { state.windows[id] = window }
+            let isStale = window.frameWrite == .changedSinceWrite
+            window.frameWrite = .settled
+            if isStale { return [] }
+            window.lastObserved = actual
             if actual.isApproximatelyEqual(to: last, tolerance: Self.feedbackTolerance) {
-                state.windows[id]?.reapplyBudget = Self.reapplyBudget
+                window.reapplyBudget = Self.reapplyBudget
+            } else if window.mode == .floating && !window.isWMFullscreen {
+                window.lastRequested = actual
+                window.floatingFrame = state.managedMonitor.map { UnitRect(actual, in: $0.monitor.frame) }
             }
             return []
         }

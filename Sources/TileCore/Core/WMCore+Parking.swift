@@ -31,7 +31,8 @@ extension WMCore {
             switch window.visibility {
             case .shown:
                 restore = window.lastObserved
-                if window.mode == .floating {
+                // A WM-fullscreen window's observed frame is the fullscreen one, not its floating frame.
+                if window.mode == .floating && !window.isWMFullscreen {
                     window.floatingFrame = UnitRect(restore, in: monitor.frame)
                 }
             case .parked(_, let parkedRestore):
@@ -48,8 +49,9 @@ extension WMCore {
         return effects
     }
 
-    /// `.persistHidden` with the current parked set, or nothing when it did not change since the last one.
-    mutating func persistHiddenEffects() -> [Effect] {
+    /// `.persistHidden` with the current parked set, or nothing when it did not change since the last one
+    /// (unless `force`).
+    mutating func persistHiddenEffects(force: Bool = false) -> [Effect] {
         let records = state.windows.keys.sorted().compactMap { id -> HiddenWindowRecord? in
             guard let window = state.windows[id], case .parked(let origin, let restore) = window.visibility else {
                 return nil
@@ -58,7 +60,7 @@ extension WMCore {
                 windowID: id, pid: window.info.pid, bundleID: window.info.bundleID, parkedOrigin: origin,
                 restoreFrame: restore)
         }
-        guard records != persistedHidden else { return [] }
+        guard force || records != persistedHidden else { return [] }
         persistedHidden = records
         return [.persistHidden(records)]
     }

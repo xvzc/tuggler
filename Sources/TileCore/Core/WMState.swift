@@ -54,6 +54,8 @@ public struct ManagedWindow: Equatable, Sendable {
     /// Re-applies of the target frame still allowed after external changes; reset with each new target and
     /// whenever the window is seen settled at its target.
     var reapplyBudget = WMCore.reapplyBudget
+    /// Where the write of `lastRequested` stands; decides whether frame reports and the read-back are trusted.
+    var frameWrite = FrameWrite.settled
 
     public init(
         info: WindowInfo, workspace: WorkspaceIndex, mode: WindowMode, isWMFullscreen: Bool = false,
@@ -71,6 +73,16 @@ public struct ManagedWindow: Equatable, Sendable {
         self.lastObserved = lastObserved
         self.visibility = visibility
     }
+}
+
+/// The progress of a shown window's latest frame write.
+enum FrameWrite: Equatable, Sendable {
+    /// No write awaits its read-back.
+    case settled
+    /// The write of `lastRequested` was emitted and its read-back has not arrived.
+    case awaitingReadBack
+    /// An external frame change was reported after the write was emitted, so its read-back is stale.
+    case changedSinceWrite
 }
 
 public struct WMState: Equatable, Sendable {

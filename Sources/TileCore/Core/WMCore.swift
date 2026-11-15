@@ -52,13 +52,19 @@ public struct WMCore: Sendable {
 
     public internal(set) var state: WMState
     var config: CoreConfig
-    /// The parked set last sent with `.persistHidden`.
-    var persistedHidden: [HiddenWindowRecord] = []
+    /// The parked set last sent with `.persistHidden`; nil until the first one, so the first reconcile
+    /// always overwrites what a previous run left in the hidden-state file.
+    var persistedHidden: [HiddenWindowRecord]?
     /// The rect last sent with `.preselPreview`.
     var shownPreselPreview: Rect?
     /// Frames put back by `recover` for windows not managed yet. They replace the parked frame a window is
     /// first reported with, because the restore write may not have landed when it is enumerated.
     var recoveredFrames: [WindowID: Rect] = [:]
+    /// Windows a rule placed on an inactive workspace when they appeared. Focus reports for them do not
+    /// switch workspaces, so a new window opens on its workspace while the user stays (bspwm-like). A window
+    /// leaves the set when its workspace becomes active or when some window outside the set gets focus;
+    /// from then on focusing it (e.g. Cmd+Tab) switches as usual.
+    var openedInBackground: Set<WindowID> = []
 
     public init(config: CoreConfig, monitors: [Monitor]) {
         self.config = config
@@ -125,8 +131,8 @@ public struct WMCore: Sendable {
 
     /// Brings the windows in line with the active workspace after a state change: unparks the active
     /// workspace's windows, writes changed layout frames, persists the parked set, parks windows of
-    /// inactive workspaces and updates the presel preview. With `reassert`, every frame, park position
-    /// and the preview are emitted even when unchanged.
+    /// inactive workspaces and updates the presel preview. With `reassert`, every frame, park position,
+    /// the parked set and the preview are emitted even when unchanged.
     mutating func reconcile(reassert: Bool = false) -> [Effect] {
         guard let monitor = state.managedMonitor, let active = monitor.activeWorkspace else { return [] }
         if reassert {
@@ -138,7 +144,7 @@ public struct WMCore: Sendable {
         var effects = layoutEffects(for: active, on: monitor.monitor)
         let parks = parkWindows(outside: active, reparking: reassert)
         // The parked set is persisted before the park writes, so a crash never strands an unrecorded window.
-        effects += persistHiddenEffects()
+        effects += persistHiddenEffects(force: reassert)
         effects += parks
         effects += preselPreviewEffects(for: active, on: monitor.monitor, force: reassert)
         return effects
@@ -155,6 +161,7 @@ public struct WMCore: Sendable {
             }
             window.lastRequested = target
             window.reapplyBudget = Self.reapplyBudget
+            window.frameWrite = .awaitingReadBack
             state.windows[id] = window
             effects.append(.setFrame(id, target))
         }

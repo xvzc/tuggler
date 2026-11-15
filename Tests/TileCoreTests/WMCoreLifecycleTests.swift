@@ -12,7 +12,8 @@ import Testing
         var traits = Fixture.standard
         traits.role = "AXSheet"
         let effects = core.handle(.windowCreated(Fixture.window(1, traits: traits)))
-        #expect(effects.isEmpty)
+        // The first reconcile always persists the (empty) parked set.
+        #expect(effects == [.persistHidden([])])
         #expect(core.state.windows[1] == nil)
         #expect(core.state.ignored.contains(1))
     }
@@ -57,7 +58,7 @@ import Testing
     @Test func firstWindowFillsVisibleFrame() {
         var core = Fixture.core()
         let effects = core.handle(.windowCreated(Fixture.window(1)))
-        #expect(effects == [.setFrame(1, Fixture.visible)])
+        #expect(effects == [.setFrame(1, Fixture.visible), .persistHidden([])])
         #expect(core.state.workspaces[Fixture.ws1]?.tree.leaves == [1])
     }
 
@@ -181,7 +182,7 @@ import Testing
     @Test func minimizedWindowAtCreationStaysOutOfTree() {
         var core = Fixture.core()
         let effects = core.handle(.windowCreated(Fixture.window(1, minimized: true)))
-        #expect(effects.isEmpty)
+        #expect(effects == [.persistHidden([])])
         #expect(core.state.workspaces[Fixture.ws1]?.tree.leaves == [])
         #expect(core.handle(.windowMinimized(1, false)) == [.setFrame(1, Fixture.visible)])
     }
