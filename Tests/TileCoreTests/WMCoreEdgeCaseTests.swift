@@ -66,13 +66,43 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
     private static let chatRule = Rule(
         appID: "com.example.chat", title: nil, float: nil, ignore: false, workspace: Fixture.ws3)
 
-    @Test func ruleWorkspaceWindowFocusedOnCreateDoesNotSwitch() {
+    @Test func ruleWorkspaceWindowFocusedOnCreateHandsFocusBack() {
         var core = twoWindowCore(rules: [Self.chatRule])
         _ = core.settle(core.handle(.windowCreated(Fixture.window(7, bundleID: "com.example.chat"))))
         #expect(core.isParked(7))
-        #expect(core.handle(.windowFocused(7)).isEmpty)
+        #expect(core.handle(.windowFocused(7)) == [.focus(2)])
         #expect(core.state.activeWorkspace == Fixture.ws1)
         #expect(core.state.focused == 2)
+        // The echo of the handed-back focus ends the suppression; the next Cmd+Tab to window 7 switches.
+        #expect(core.handle(.windowFocused(2)).isEmpty)
+        #expect(core.handle(.windowFocused(7)).setFrames == [7: Fixture.visible])
+        #expect(core.state.activeWorkspace == Fixture.ws3)
+    }
+
+    @Test func ruleWorkspaceWindowHandsFocusToCandidateWhenFocusIsElsewhere() {
+        var core = twoWindowCore(rules: [Self.chatRule])
+        _ = core.handle(.windowFocused(nil))
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(7, bundleID: "com.example.chat"))))
+        #expect(core.handle(.windowFocused(7)) == [.focus(2)])
+    }
+
+    @Test func ruleWorkspaceWindowOnEmptyActiveWorkspaceHandsNoFocus() {
+        var core = Fixture.core(rules: [Self.chatRule])
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(7, bundleID: "com.example.chat"))))
+        #expect(core.handle(.windowFocused(7)).isEmpty)
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+
+    @Test func enumeratedRuleWorkspaceWindowSwitchesOnFocus() {
+        var core = Fixture.core(rules: [Self.chatRule])
+        let app = AppInfo(pid: 100, bundleID: nil, name: nil)
+        let windows = [Fixture.window(1), Fixture.window(7, bundleID: "com.example.chat")]
+        _ = core.settle(core.handle(.appLaunched(app, windows: windows)))
+        #expect(core.isParked(7))
+        // At startup the user's focused window may be one a rule parks; its focus is followed.
+        let effects = core.handle(.windowFocused(7))
+        #expect(core.state.activeWorkspace == Fixture.ws3)
+        #expect(effects.setFrames == [7: Fixture.visible])
     }
 
     @Test func ruleWorkspaceWindowFocusedLaterSwitches() {
@@ -195,6 +225,44 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         _ = core.handle(.frameApplied(4, requested: target, actual: enforced))
         #expect(core.state.windows[4]?.lastRequested == enforced)
         #expect(core.state.windows[4]?.floatingFrame == UnitRect(enforced, in: Fixture.frame))
+    }
+
+    /// A floating window 4 that was WM-fullscreen and is being written back to `frame`; returns that write.
+    private func floatingWriteInFlight(_ core: inout WMCore, frame: Rect) -> Rect {
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(4, frame: frame, traits: Fixture.dialog))))
+        _ = core.handle(.windowFocused(4))
+        _ = core.settle(core.perform(.toggleFullscreen))
+        return core.perform(.toggleFullscreen).setFrames[4]!
+    }
+
+    @Test func failedWriteLetsFloatingWindowAdoptMovesAgain() {
+        var core = Fixture.core()
+        let target = floatingWriteInFlight(&core, frame: Rect(x: 100, y: 500, width: 300, height: 200))
+        #expect(core.handle(.frameApplied(4, requested: target, actual: nil)).logs.count == 1)
+        let dragged = Rect(x: 600, y: 300, width: 300, height: 200)
+        _ = core.handle(.windowFrameChanged(4, dragged))
+        #expect(core.state.windows[4]?.floatingFrame == UnitRect(dragged, in: Fixture.frame))
+    }
+
+    @Test func reportAtTargetStandsInForLostReadBack() {
+        var core = Fixture.core()
+        let target = floatingWriteInFlight(&core, frame: Rect(x: 100, y: 500, width: 300, height: 200))
+        #expect(core.handle(.windowFrameChanged(4, target)).isEmpty)
+        let dragged = Rect(x: 600, y: 300, width: 300, height: 200)
+        _ = core.handle(.windowFrameChanged(4, dragged))
+        #expect(core.state.windows[4]?.floatingFrame == UnitRect(dragged, in: Fixture.frame))
+    }
+
+    @Test func reassertKeepsFloatingWindowMovedWhileItsWriteHadNoReadBack() {
+        var core = Fixture.core()
+        _ = floatingWriteInFlight(&core, frame: Rect(x: 100, y: 500, width: 300, height: 200))
+        // Paused: the write was dropped and never read back; the user moves the window meanwhile.
+        let moved = Rect(x: 600, y: 300, width: 300, height: 200)
+        #expect(core.handle(.windowFrameChanged(4, moved)).isEmpty)
+        let resumed = core.apply(config: CoreConfig(layout: Fixture.layout(), rules: RuleSet(rules: [])))
+        #expect(isClose(resumed.setFrames[4], moved))
+        #expect(isClose(core.state.windows[4]?.floatingFrame?.denormalized(in: Fixture.frame), moved))
+        #expect(core.state.windows[4]?.frameWrite == .awaitingReadBack)
     }
 
     @Test func dragEventsBeforeReadBackDoNotLeaveObservedAtTarget() {

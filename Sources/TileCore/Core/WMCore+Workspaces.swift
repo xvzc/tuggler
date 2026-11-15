@@ -117,7 +117,7 @@ extension WMCore {
 
     /// The window to focus when a workspace becomes active: its last focused window, else its first tiled
     /// leaf, else its most recently added floating window.
-    private func focusCandidate(in index: WorkspaceIndex) -> WindowID? {
+    func focusCandidate(in index: WorkspaceIndex) -> WindowID? {
         guard let workspace = state.workspaces[index] else { return nil }
         if let last = workspace.lastFocused, let window = state.windows[last], window.workspace == index,
             window.isParkable

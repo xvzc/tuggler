@@ -30,13 +30,15 @@ extension WMCore {
         guard !monitors.isEmpty else {
             return [.log(level: .warning, "no monitors reported; keeping the previous monitor layout")]
         }
+        // Observed frames are adopted against the monitor they were observed on.
+        adoptObservedFrames()
         setMonitors(monitors)
         return reconcile(reassert: true)
     }
 
     /// Adopts windows in ascending WindowID order. Windows already known are skipped, so an enumeration
-    /// overlapping with creation events is harmless.
-    mutating func windowsAppeared(_ windows: [WindowInfo]) -> [Effect] {
+    /// overlapping with creation events is harmless. `areNew` tells created windows from enumerated ones.
+    mutating func windowsAppeared(_ windows: [WindowInfo], areNew: Bool) -> [Effect] {
         var effects: [Effect] = []
         for info in windows.sorted(by: { $0.id < $1.id }) {
             guard state.windows[info.id] == nil, !state.ignored.contains(info.id) else { continue }
@@ -47,13 +49,15 @@ extension WMCore {
                 state.ignored.insert(info.id)
                 effects.append(.log(level: .debug, "window \(info.id) (\(info.bundleID ?? "?")) ignored by rule"))
             case .managed(let mode, let workspace):
-                manage(info, mode: mode, workspace: workspace)
+                manage(info, mode: mode, workspace: workspace, isNew: areNew)
             }
         }
         return effects + reconcile()
     }
 
-    private mutating func manage(_ reported: WindowInfo, mode: WindowMode, workspace: WorkspaceIndex) {
+    private mutating func manage(
+        _ reported: WindowInfo, mode: WindowMode, workspace: WorkspaceIndex, isNew: Bool
+    ) {
         var info = reported
         if let frame = recoveredFrames.removeValue(forKey: info.id) { info.frame = frame }
         var window = ManagedWindow(
@@ -66,7 +70,7 @@ extension WMCore {
         }
         state.windows[info.id] = window
         addToWorkspace(info.id, workspace)
-        if workspace != state.activeWorkspace { openedInBackground.insert(info.id) }
+        if isNew && workspace != state.activeWorkspace { openedInBackground.insert(info.id) }
     }
 
     mutating func appTerminated(_ pid: ProcessID) -> [Effect] {
@@ -105,17 +109,34 @@ extension WMCore {
     }
 
     /// An external focus change to a window on an inactive workspace switches to that workspace, except for
-    /// a window still in `openedInBackground`, whose focus reports are ignored.
+    /// a window still in `openedInBackground`: focus then goes back to the active workspace.
     mutating func windowFocused(_ id: WindowID?) -> [Effect] {
         guard let id, let window = state.windows[id] else {
             state.focused = nil
             return []
         }
-        if openedInBackground.contains(id) { return [] }
+        if openedInBackground.contains(id) { return refocusActiveWorkspace() }
         openedInBackground.removeAll()
         focusChanged(to: id)
         guard window.workspace != state.activeWorkspace, window.isParkable else { return [] }
         return switchWorkspace(to: window.workspace, emitFocus: false)
+    }
+
+    /// Focuses the focused window again when it is on screen on the active workspace, else the active
+    /// workspace's focus candidate. Its focus report then clears `openedInBackground`.
+    private mutating func refocusActiveWorkspace() -> [Effect] {
+        guard let active = state.activeWorkspace else { return [] }
+        var target: WindowID?
+        if let focused = state.focused, let window = state.windows[focused], window.workspace == active,
+            window.isLaidOut
+        {
+            target = focused
+        } else {
+            target = focusCandidate(in: active)
+        }
+        guard let target else { return [] }
+        focusChanged(to: target)
+        return [.focus(target)]
     }
 
     /// Minimized windows leave the tree and return to it when unminimized.
@@ -164,11 +185,17 @@ extension WMCore {
         if let requested = window.lastRequested,
             requested.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance)
         {
+            // The window is at its target, so a lost read-back no longer matters.
             state.windows[id]?.reapplyBudget = Self.reapplyBudget
+            state.windows[id]?.frameWrite = .settled
             return []
         }
         let isFreeFloating = window.mode == .floating && !window.isWMFullscreen
-        if isFreeFloating && window.lastRequested != nil && window.frameWrite != .settled { return [] }
+        if isFreeFloating && window.lastRequested != nil && window.frameWrite != .settled {
+            // Recorded, not adopted: a reassert adopts it if the read-back never arrives.
+            state.windows[id]?.lastObserved = frame
+            return []
+        }
         if window.lastObserved.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance) { return [] }
         window.lastObserved = frame
         if window.frameWrite == .awaitingReadBack { window.frameWrite = .changedSinceWrite }
@@ -192,6 +219,12 @@ extension WMCore {
     mutating func frameApplied(_ id: WindowID, requested: Rect, actual: Rect?) -> [Effect] {
         guard let window = state.windows[id] else { return [] }
         guard let actual else {
+            // A failed write gets no other read-back; reports for the window are trusted again.
+            if window.visibility == .shown, let last = window.lastRequested,
+                last.isApproximatelyEqual(to: requested, tolerance: Self.layoutTolerance)
+            {
+                state.windows[id]?.frameWrite = .settled
+            }
             return [.log(level: .warning, "frame write failed for window \(id) (\(window.info.bundleID ?? "?"))")]
         }
         switch window.visibility {

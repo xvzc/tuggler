@@ -60,8 +60,9 @@ public struct WMCore: Sendable {
     /// Frames put back by `recover` for windows not managed yet. They replace the parked frame a window is
     /// first reported with, because the restore write may not have landed when it is enumerated.
     var recoveredFrames: [WindowID: Rect] = [:]
-    /// Windows a rule placed on an inactive workspace when they appeared. Focus reports for them do not
-    /// switch workspaces, so a new window opens on its workspace while the user stays (bspwm-like). A window
+    /// Newly created windows a rule placed on an inactive workspace (windows found by enumeration are not
+    /// included). Focus reports for them do not switch workspaces; focus is handed back to the active
+    /// workspace instead, so a new window opens on its workspace while the user stays (bspwm-like). A window
     /// leaves the set when its workspace becomes active or when some window outside the set gets focus;
     /// from then on focusing it (e.g. Cmd+Tab) switches as usual.
     var openedInBackground: Set<WindowID> = []
@@ -79,9 +80,9 @@ public struct WMCore: Sendable {
     public mutating func handle(_ event: WindowEvent) -> [Effect] {
         switch event {
         case .monitorsChanged(let monitors): monitorsChanged(monitors)
-        case .appLaunched(_, let windows): windowsAppeared(windows)
+        case .appLaunched(_, let windows): windowsAppeared(windows, areNew: false)
         case .appTerminated(let pid): appTerminated(pid)
-        case .windowCreated(let info): windowsAppeared([info])
+        case .windowCreated(let info): windowsAppeared([info], areNew: true)
         case .windowDestroyed(let id): windowDestroyed(id)
         case .windowFocused(let id): windowFocused(id)
         case .windowMinimized(let id, let isMinimized): windowMinimized(id, isMinimized)
@@ -132,10 +133,12 @@ public struct WMCore: Sendable {
     /// Brings the windows in line with the active workspace after a state change: unparks the active
     /// workspace's windows, writes changed layout frames, persists the parked set, parks windows of
     /// inactive workspaces and updates the presel preview. With `reassert`, every frame, park position,
-    /// the parked set and the preview are emitted even when unchanged.
+    /// the parked set and the preview are emitted even when unchanged, after adopting where the shown
+    /// windows actually are (see `adoptObservedFrames`).
     mutating func reconcile(reassert: Bool = false) -> [Effect] {
         guard let monitor = state.managedMonitor, let active = monitor.activeWorkspace else { return [] }
         if reassert {
+            adoptObservedFrames()
             for (id, window) in state.windows where window.visibility == .shown {
                 state.windows[id]?.lastRequested = nil
             }
@@ -148,6 +151,23 @@ public struct WMCore: Sendable {
         effects += parks
         effects += preselPreviewEffects(for: active, on: monitor.monitor, force: reassert)
         return effects
+    }
+
+    /// Forgets writes still awaiting a read-back, which may never come (writes are dropped while paused),
+    /// and makes a floating window that was moved since its last request keep its observed frame.
+    mutating func adoptObservedFrames() {
+        guard let monitor = state.managedMonitor?.monitor else { return }
+        for id in state.windows.keys {
+            guard var window = state.windows[id], window.isLaidOut else { continue }
+            window.frameWrite = .settled
+            if window.mode == .floating && !window.isWMFullscreen, let requested = window.lastRequested,
+                !requested.isApproximatelyEqual(to: window.lastObserved, tolerance: Self.feedbackTolerance)
+            {
+                window.lastRequested = window.lastObserved
+                window.floatingFrame = UnitRect(window.lastObserved, in: monitor.frame)
+            }
+            state.windows[id] = window
+        }
     }
 
     /// Emits `.setFrame` for every laid-out window of the workspace whose target moved since its last request.
