@@ -47,6 +47,7 @@ public final class AXWindowSystem: WindowSystem {
     /// activation.
     public func focusSelf() {
         let error = AXUIElementCreateApplication(ownPID).setBool(kAXFrontmostAttribute, true)
+        if dumpsWindows { axLog.info("focusSelf AX result=\(error.rawValue)") }
         guard error != .success else { return }
         axLog.warning("AX frontmost failed for tile itself (\(error.rawValue)); falling back to activate()")
         NSApplication.shared.activate()
@@ -165,6 +166,16 @@ public final class AXWindowSystem: WindowSystem {
 
     // MARK: - Event delivery
 
+    /// Event summary for `TILE_DEBUG_DUMP`, without window titles.
+    private static func debugDescription(_ event: WindowEvent) -> String {
+        switch event {
+        case .appLaunched(let app, let windows): "appLaunched pid=\(app.pid) windows=\(windows.map(\.id))"
+        case .windowCreated(let info): "windowCreated \(info.id) pid=\(info.pid)"
+        case .windowTitleChanged(let id, _): "windowTitleChanged \(id)"
+        default: String(describing: event)
+        }
+    }
+
     /// Forwards a connection's event unless that connection was disconnected or replaced meanwhile.
     private func deliver(_ event: WindowEvent, from connection: AppConnection) {
         guard connections[connection.app.pid] === connection else { return }
@@ -174,6 +185,7 @@ public final class AXWindowSystem: WindowSystem {
     /// Updates the `currentWindows()` cache, then forwards the event.
     private func deliver(_ event: WindowEvent) {
         guard let onEvent else { return }
+        if dumpsWindows { axLog.info("event \(Self.debugDescription(event), privacy: .public)") }
         switch event {
         case .appLaunched(_, let windows):
             for window in windows { windowsByID[window.id] = window }
