@@ -2,3 +2,4 @@
 dist/
 .worktrees/
 .swiftpm/
+.claude/worktrees/
