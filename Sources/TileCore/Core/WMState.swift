@@ -51,6 +51,8 @@ public struct ManagedWindow: Equatable, Sendable {
     public var lastRequested: Rect?
     public var lastObserved: Rect
     public var visibility: WindowVisibility
+    /// Re-applies of the target frame still allowed after external changes; reset with each new target.
+    var reapplyBudget = WMCore.reapplyBudget
 
     public init(
         info: WindowInfo, workspace: WorkspaceIndex, mode: WindowMode, isWMFullscreen: Bool = false,
@@ -87,4 +89,12 @@ public struct WMState: Equatable, Sendable {
         self.ignored = ignored
         self.focused = focused
     }
+}
+
+extension WMState {
+    /// The monitor holding the workspaces. Only the main monitor is managed in the MVP, and it is the only
+    /// one with an active workspace.
+    var managedMonitor: MonitorState? { monitors.values.first { $0.activeWorkspace != nil } }
+
+    var activeWorkspace: WorkspaceIndex? { managedMonitor?.activeWorkspace }
 }

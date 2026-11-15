@@ -1,0 +1,170 @@
+extension WMCore {
+    // MARK: - Classification (rules first, then heuristics)
+
+    enum Classification: Equatable {
+        case unmanaged
+        case ignored
+        case managed(WindowMode, WorkspaceIndex)
+    }
+
+    /// Rules are evaluated once, here; the first match wins. tile's own windows are never reported by the
+    /// window system, so they need no check.
+    func classify(_ info: WindowInfo) -> Classification {
+        guard info.traits.role == "AXWindow" else { return .unmanaged }
+        let outcome = config.rules.outcome(bundleID: info.bundleID, title: info.title)
+        if outcome?.ignore == true { return .ignored }
+        let isFloating = outcome?.float ?? Self.prefersFloating(info.traits)
+        let workspace = outcome?.workspace ?? state.activeWorkspace ?? WorkspaceIndex.all[0]
+        return .managed(isFloating ? .floating : .tiled, workspace)
+    }
+
+    /// Dialogs, panels, fixed-size and modal windows float.
+    static func prefersFloating(_ traits: WindowTraits) -> Bool {
+        traits.subrole != "AXStandardWindow" || !traits.isSizeSettable
+            || (!traits.hasFullscreenButton && !traits.hasZoomButton) || traits.isModal
+    }
+
+    // MARK: - Events
+
+    mutating func monitorsChanged(_ monitors: [Monitor]) -> [Effect] {
+        guard !monitors.isEmpty else {
+            return [.log(level: .warning, "no monitors reported; keeping the previous monitor layout")]
+        }
+        setMonitors(monitors)
+        return reconcile(reassert: true)
+    }
+
+    /// Adopts windows in ascending WindowID order. Windows already known are skipped, so an enumeration
+    /// overlapping with creation events is harmless.
+    mutating func windowsAppeared(_ windows: [WindowInfo]) -> [Effect] {
+        var effects: [Effect] = []
+        for info in windows.sorted(by: { $0.id < $1.id }) {
+            guard state.windows[info.id] == nil, !state.ignored.contains(info.id) else { continue }
+            switch classify(info) {
+            case .unmanaged:
+                state.ignored.insert(info.id)
+            case .ignored:
+                state.ignored.insert(info.id)
+                effects.append(.log(level: .debug, "window \(info.id) (\(info.bundleID ?? "?")) ignored by rule"))
+            case .managed(let mode, let workspace):
+                manage(info, mode: mode, workspace: workspace)
+            }
+        }
+        return effects + reconcile()
+    }
+
+    private mutating func manage(_ reported: WindowInfo, mode: WindowMode, workspace: WorkspaceIndex) {
+        var info = reported
+        if let frame = recoveredFrames.removeValue(forKey: info.id) { info.frame = frame }
+        var window = ManagedWindow(
+            info: info, workspace: workspace, mode: mode, isMinimized: info.isMinimized,
+            isNativeFullscreen: info.isNativeFullscreen, lastObserved: info.frame)
+        if mode == .floating {
+            // Floating windows keep the frame they appeared with.
+            window.floatingFrame = state.managedMonitor.map { UnitRect(info.frame, in: $0.monitor.frame) }
+            window.lastRequested = info.frame
+        }
+        state.windows[info.id] = window
+        addToWorkspace(info.id, workspace)
+    }
+
+    mutating func appTerminated(_ pid: ProcessID) -> [Effect] {
+        let ids = state.windows.filter { $0.value.info.pid == pid }.keys
+        guard !ids.isEmpty else { return [] }
+        for id in ids { unmanage(id) }
+        return reconcile()
+    }
+
+    mutating func windowDestroyed(_ id: WindowID) -> [Effect] {
+        recoveredFrames[id] = nil
+        if state.ignored.remove(id) != nil { return [] }
+        guard state.windows[id] != nil else { return [] }
+        unmanage(id)
+        return reconcile()
+    }
+
+    private mutating func unmanage(_ id: WindowID) {
+        removeFromWorkspace(id)
+        state.windows[id] = nil
+        if state.focused == id { state.focused = nil }
+    }
+
+    /// An external focus change to a window on an inactive workspace switches to that workspace.
+    mutating func windowFocused(_ id: WindowID?) -> [Effect] {
+        guard let id, let window = state.windows[id] else {
+            state.focused = nil
+            return []
+        }
+        focusChanged(to: id)
+        guard window.workspace != state.activeWorkspace, window.isParkable else { return [] }
+        return switchWorkspace(to: window.workspace, emitFocus: false)
+    }
+
+    /// Minimized windows leave the tree and return to it when unminimized.
+    mutating func windowMinimized(_ id: WindowID, _ isMinimized: Bool) -> [Effect] {
+        guard let window = state.windows[id], window.isMinimized != isMinimized else { return [] }
+        if isMinimized { removeFromTree(id) }
+        state.windows[id]?.isMinimized = isMinimized
+        state.windows[id]?.lastRequested = nil
+        if !isMinimized { insertIntoTreeIfShown(id) }
+        return reconcile()
+    }
+
+    /// Natively fullscreen windows leave the tree and return to it when they leave native fullscreen.
+    mutating func windowNativeFullscreenChanged(_ id: WindowID, _ isFullscreen: Bool) -> [Effect] {
+        guard let window = state.windows[id], window.isNativeFullscreen != isFullscreen else { return [] }
+        if isFullscreen { removeFromTree(id) }
+        state.windows[id]?.isNativeFullscreen = isFullscreen
+        state.windows[id]?.lastRequested = nil
+        if !isFullscreen { insertIntoTreeIfShown(id) }
+        return reconcile()
+    }
+
+    mutating func windowTitleChanged(_ id: WindowID, _ title: String) -> [Effect] {
+        state.windows[id]?.info.title = title
+        return []
+    }
+
+    /// Feedback suppression: reports matching our last request or the last observed frame are ignored.
+    /// A real change to a floating window is adopted as its new frame; a laid-out window gets its target
+    /// re-applied while its re-apply budget lasts.
+    mutating func windowFrameChanged(_ id: WindowID, _ frame: Rect) -> [Effect] {
+        guard var window = state.windows[id], window.isLaidOut else { return [] }
+        if let requested = window.lastRequested,
+            requested.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance)
+        {
+            return []
+        }
+        if window.lastObserved.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance) { return [] }
+        window.lastObserved = frame
+        var effects: [Effect] = []
+        if window.mode == .floating && !window.isWMFullscreen {
+            window.lastRequested = frame
+            window.floatingFrame = state.managedMonitor.map { UnitRect(frame, in: $0.monitor.frame) }
+        } else if let target = window.lastRequested, window.reapplyBudget > 0 {
+            window.reapplyBudget -= 1
+            effects.append(.setFrame(id, target))
+        }
+        state.windows[id] = window
+        return effects
+    }
+
+    /// A write's read-back. For a shown window only the answer to the latest request updates the observed
+    /// frame; for a parked window the actual park origin is recorded.
+    mutating func frameApplied(_ id: WindowID, requested: Rect, actual: Rect?) -> [Effect] {
+        guard let window = state.windows[id] else { return [] }
+        guard let actual else {
+            return [.log(level: .warning, "frame write failed for window \(id) (\(window.info.bundleID ?? "?"))")]
+        }
+        switch window.visibility {
+        case .parked:
+            return parkApplied(id, requested: requested, actual: actual)
+        case .shown:
+            guard let last = window.lastRequested,
+                last.isApproximatelyEqual(to: requested, tolerance: Self.layoutTolerance)
+            else { return [] }
+            state.windows[id]?.lastObserved = actual
+            return []
+        }
+    }
+}

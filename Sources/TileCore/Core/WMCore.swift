@@ -38,21 +38,188 @@ public enum Effect: Equatable, Sendable {
 }
 
 public struct WMCore: Sendable {
-    public private(set) var state: WMState
+    /// Layout targets closer than this to the last request are not written again.
+    static let layoutTolerance = 0.5
+    /// Frame reports this close to a requested or observed frame are our own writes echoing back.
+    static let feedbackTolerance = 2.0
+    /// How often a shown window's target is re-applied after external changes before tile gives up.
+    static let reapplyBudget = 1
+    /// Points of a parked window left on screen.
+    static let parkReveal = 1.0
+    /// Points of an unparked floating window kept inside the visible frame.
+    static let minimumVisibleFloating = 40.0
 
-    public init(config: CoreConfig, monitors: [Monitor]) { fatalError("unimplemented") }
+    public internal(set) var state: WMState
+    var config: CoreConfig
+    /// The parked set last sent with `.persistHidden`.
+    var persistedHidden: [HiddenWindowRecord] = []
+    /// The rect last sent with `.preselPreview`.
+    var shownPreselPreview: Rect?
+    /// Frames put back by `recover` for windows not managed yet. They replace the parked frame a window is
+    /// first reported with, because the restore write may not have landed when it is enumerated.
+    var recoveredFrames: [WindowID: Rect] = [:]
 
-    public mutating func handle(_ event: WindowEvent) -> [Effect] { fatalError("unimplemented") }
+    public init(config: CoreConfig, monitors: [Monitor]) {
+        self.config = config
+        let main = Self.mainMonitor(among: monitors)
+        state = WMState()
+        for index in WorkspaceIndex.all {
+            state.workspaces[index] = Workspace(index: index, monitor: main?.id ?? MonitorID(rawValue: 0))
+        }
+        setMonitors(monitors)
+    }
 
-    public mutating func perform(_ command: Command) -> [Effect] { fatalError("unimplemented") }
+    public mutating func handle(_ event: WindowEvent) -> [Effect] {
+        switch event {
+        case .monitorsChanged(let monitors): monitorsChanged(monitors)
+        case .appLaunched(_, let windows): windowsAppeared(windows)
+        case .appTerminated(let pid): appTerminated(pid)
+        case .windowCreated(let info): windowsAppeared([info])
+        case .windowDestroyed(let id): windowDestroyed(id)
+        case .windowFocused(let id): windowFocused(id)
+        case .windowMinimized(let id, let isMinimized): windowMinimized(id, isMinimized)
+        case .windowFrameChanged(let id, let frame): windowFrameChanged(id, frame)
+        case .windowTitleChanged(let id, let title): windowTitleChanged(id, title)
+        case .windowNativeFullscreenChanged(let id, let isFullscreen): windowNativeFullscreenChanged(id, isFullscreen)
+        case .frameApplied(let id, let requested, let actual): frameApplied(id, requested: requested, actual: actual)
+        }
+    }
 
-    /// Relayout with new settings.
-    public mutating func apply(config: CoreConfig) -> [Effect] { fatalError("unimplemented") }
+    public mutating func perform(_ command: Command) -> [Effect] {
+        switch command {
+        case .workspace(let index): switchWorkspace(to: index, emitFocus: true)
+        case .sendToWorkspace(let index): send(to: index)
+        case .exec(let command): [.exec(command)]
+        case .reloadConfig: [.reloadConfig]
+        case .focus, .swap, .resize, .presel, .preselCancel, .rotate, .flip, .balance, .toggleFloat,
+            .toggleFullscreen:
+            // Tiling commands on the active workspace are not handled yet.
+            []
+        }
+    }
+
+    /// Relayout with new settings. Every frame and park position is written again, so this also
+    /// re-establishes the layout after the windows were moved behind tile's back (e.g. after a pause).
+    public mutating func apply(config: CoreConfig) -> [Effect] {
+        self.config = config
+        return reconcile(reassert: true)
+    }
 
     /// Unpark all (quit/pause).
-    public func restoreAllEffects() -> [Effect] { fatalError("unimplemented") }
+    public func restoreAllEffects() -> [Effect] {
+        restoreParkedEffects()
+    }
 
     public mutating func recover(from records: [HiddenWindowRecord], current: [WindowInfo]) -> [Effect] {
-        fatalError("unimplemented")
+        recoverParked(records, current: current)
     }
+
+    // MARK: - Reconciliation
+
+    /// Brings the windows in line with the active workspace after a state change: unparks the active
+    /// workspace's windows, writes changed layout frames, persists the parked set, parks windows of
+    /// inactive workspaces and updates the presel preview. With `reassert`, every frame, park position
+    /// and the preview are emitted even when unchanged.
+    mutating func reconcile(reassert: Bool = false) -> [Effect] {
+        guard let monitor = state.managedMonitor, let active = monitor.activeWorkspace else { return [] }
+        if reassert {
+            for (id, window) in state.windows where window.visibility == .shown {
+                state.windows[id]?.lastRequested = nil
+            }
+        }
+        unparkWindows(of: active, on: monitor.monitor)
+        var effects = layoutEffects(for: active, on: monitor.monitor)
+        let parks = parkWindows(outside: active, reparking: reassert)
+        // The parked set is persisted before the park writes, so a crash never strands an unrecorded window.
+        effects += persistHiddenEffects()
+        effects += parks
+        effects += preselPreviewEffects(for: active, on: monitor.monitor, force: reassert)
+        return effects
+    }
+
+    /// Emits `.setFrame` for every laid-out window of the workspace whose target moved since its last request.
+    /// Parked, minimized and natively fullscreen windows are never written here.
+    private mutating func layoutEffects(for index: WorkspaceIndex, on monitor: Monitor) -> [Effect] {
+        var effects: [Effect] = []
+        for (id, target) in layoutTargets(of: index, on: monitor).sorted(by: { $0.key < $1.key }) {
+            guard var window = state.windows[id], window.isLaidOut else { continue }
+            if let last = window.lastRequested, last.isApproximatelyEqual(to: target, tolerance: Self.layoutTolerance) {
+                continue
+            }
+            window.lastRequested = target
+            window.reapplyBudget = Self.reapplyBudget
+            state.windows[id] = window
+            effects.append(.setFrame(id, target))
+        }
+        return effects
+    }
+
+    /// Target frames of the workspace's tiled leaves, WM-fullscreen windows and floating windows.
+    func layoutTargets(of index: WorkspaceIndex, on monitor: Monitor) -> [WindowID: Rect] {
+        guard let workspace = state.workspaces[index] else { return [:] }
+        var targets = tiledFrames(of: workspace.tree, on: monitor)
+        for id in workspace.floating {
+            if let unit = state.windows[id]?.floatingFrame { targets[id] = unit.denormalized(in: monitor.frame) }
+        }
+        for id in targets.keys where state.windows[id]?.isWMFullscreen == true {
+            targets[id] = monitor.visibleFrame
+        }
+        return targets
+    }
+
+    func tiledFrames(of tree: BSPTree, on monitor: Monitor) -> [WindowID: Rect] {
+        let area = LayoutEngine.tilingArea(visibleFrame: monitor.visibleFrame, padding: config.layout.padding)
+        return LayoutEngine.frames(for: tree, in: area, gap: config.layout.windowGap)
+    }
+
+    private mutating func preselPreviewEffects(
+        for index: WorkspaceIndex, on monitor: Monitor, force: Bool
+    ) -> [Effect] {
+        var preview: Rect?
+        if let workspace = state.workspaces[index], let presel = workspace.presel,
+            let leafRect = tiledFrames(of: workspace.tree, on: monitor)[presel.target]
+        {
+            preview = LayoutEngine.preselPreview(
+                leafRect: leafRect, presel: presel, defaultRatio: config.layout.splitRatio,
+                gap: config.layout.windowGap)
+        }
+        guard force || preview != shownPreselPreview else { return [] }
+        shownPreselPreview = preview
+        return [.preselPreview(preview)]
+    }
+
+    // MARK: - Monitors
+
+    /// All workspaces are bound to the main monitor; the active workspace survives monitor changes.
+    mutating func setMonitors(_ monitors: [Monitor]) {
+        guard let main = Self.mainMonitor(among: monitors) else { return }
+        let active = state.activeWorkspace ?? WorkspaceIndex.all[0]
+        state.monitors = Dictionary(
+            monitors.map { monitor in
+                let isManaged = monitor.id == main.id
+                return (
+                    monitor.id,
+                    MonitorState(
+                        monitor: monitor, activeWorkspace: isManaged ? active : nil,
+                        workspaceOrder: isManaged ? WorkspaceIndex.all : [])
+                )
+            },
+            uniquingKeysWith: { first, _ in first })
+        for index in WorkspaceIndex.all {
+            state.workspaces[index]?.monitor = main.id
+        }
+    }
+
+    private static func mainMonitor(among monitors: [Monitor]) -> Monitor? {
+        monitors.first(where: \.isMain) ?? monitors.first
+    }
+}
+
+extension ManagedWindow {
+    /// Whether the window takes part in layout writes when its workspace is active.
+    var isLaidOut: Bool { visibility == .shown && !isMinimized && !isNativeFullscreen }
+
+    /// Whether the window is on screen in some form that parking would move (not minimized or in a native
+    /// fullscreen space).
+    var isParkable: Bool { !isMinimized && !isNativeFullscreen }
 }
