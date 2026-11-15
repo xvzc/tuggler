@@ -10,12 +10,14 @@ import TileCore
 /// what makes `@unchecked Sendable` sound. A hung app blocks only its own thread.
 final class AppConnection: @unchecked Sendable {
     private static let messagingTimeout: Float = 1.0
-    private static let setupRetryDelays: [TimeInterval] = [1.0, 1.0]  // 3 tries over ~2s
+    // Exponential backoff, ~30s in total: slow starters (Electron, Xcode, JetBrains) must still be managed.
+    private static let setupRetryDelays: [TimeInterval] = [0.5, 1, 2, 4, 8, 15]
     private static let attributeRetryDelay: TimeInterval = 0.05
     private static let attributeRetryCount = 2
 
-    private let app: AppInfo
-    private let emit: @Sendable (WindowEvent) -> Void
+    let app: AppInfo
+    /// Receives the emitting connection so the receiver can drop events from a disconnected one.
+    private let emit: @Sendable (AppConnection, WindowEvent) -> Void
     private let activateFallback: @Sendable (ProcessID) -> Void
 
     // Written once on the connection thread before `ready` is signaled; read after waiting on it.
@@ -31,10 +33,12 @@ final class AppConnection: @unchecked Sendable {
     private var pendingFocus: WindowID?
     private var drainScheduled = false
     private var stopped = false
+    /// True once `.appLaunched` is emitted; no other window event is emitted before it.
+    private var announced = false
 
     init(
         app: AppInfo,
-        emit: @escaping @Sendable (WindowEvent) -> Void,
+        emit: @escaping @Sendable (AppConnection, WindowEvent) -> Void,
         activateFallback: @escaping @Sendable (ProcessID) -> Void
     ) {
         self.app = app
@@ -109,8 +113,8 @@ final class AppConnection: @unchecked Sendable {
     /// Emits `.windowFocused` for this app's focused window (used when the app becomes active).
     func reportFocusedWindow() {
         submit { [self] in
-            guard !stopped, appElement != nil else { return }
-            emit(.windowFocused(appElement.element(kAXFocusedWindowAttribute)?.windowID))
+            guard !stopped, announced else { return }
+            reportFocus()
         }
     }
 
@@ -120,6 +124,8 @@ final class AppConnection: @unchecked Sendable {
         CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue, block)
         CFRunLoopWakeUp(runLoop)
     }
+
+    private func send(_ event: WindowEvent) { emit(self, event) }
 
     /// Connection thread only.
     private func after(_ delay: TimeInterval, _ block: @escaping @Sendable () -> Void) {
@@ -133,7 +139,8 @@ final class AppConnection: @unchecked Sendable {
         guard !stopped else { return }
         if observeApp(), let existing = appElement.elements(kAXWindowsAttribute) {
             let infos = existing.compactMap(register)
-            emit(.appLaunched(app, windows: infos))
+            announced = true
+            send(.appLaunched(app, windows: infos))
             return
         }
         if attempt < Self.setupRetryDelays.count {
@@ -193,41 +200,49 @@ final class AppConnection: @unchecked Sendable {
     // MARK: - Notifications (connection thread)
 
     fileprivate func handle(notification name: String, element: AXUIElement) {
-        guard !stopped else { return }
+        guard !stopped, announced else { return }
         switch name {
         case kAXWindowCreatedNotification:
-            if let info = register(element) { emit(.windowCreated(info)) }
+            if let info = register(element) { send(.windowCreated(info)) }
         case kAXUIElementDestroyedNotification:
             // The element is already dead, so its window ID cannot be read; match by identity.
             if let id = windows.first(where: { CFEqual($0.value, element) })?.key {
                 windows[id] = nil
                 fullscreen[id] = nil
                 pendingFrameOps[id] = nil
-                emit(.windowDestroyed(id))
+                send(.windowDestroyed(id))
             }
         case kAXFocusedWindowChangedNotification:
             // Only the frontmost app's focus is reported; background apps change focus silently.
-            if appElement.bool(kAXFrontmostAttribute) == true {
-                emit(.windowFocused(appElement.element(kAXFocusedWindowAttribute)?.windowID))
-            }
+            if appElement.bool(kAXFrontmostAttribute) == true { reportFocus() }
         case kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification:
             if let id = trackedID(element) {
-                emit(.windowMinimized(id, name == kAXWindowMiniaturizedNotification))
+                send(.windowMinimized(id, name == kAXWindowMiniaturizedNotification))
             }
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
             guard let id = trackedID(element) else { return }
-            if let frame = element.frame { emit(.windowFrameChanged(id, frame)) }
+            if let frame = element.frame { send(.windowFrameChanged(id, frame)) }
             // There is no fullscreen notification; entering or leaving it resizes the window.
             let isFullscreen = element.bool(axFullScreenAttribute) ?? false
             if fullscreen[id] != isFullscreen {
                 fullscreen[id] = isFullscreen
-                emit(.windowNativeFullscreenChanged(id, isFullscreen))
+                send(.windowNativeFullscreenChanged(id, isFullscreen))
             }
         case kAXTitleChangedNotification:
-            if let id = trackedID(element) { emit(.windowTitleChanged(id, element.string(kAXTitleAttribute) ?? "")) }
+            if let id = trackedID(element) { send(.windowTitleChanged(id, element.string(kAXTitleAttribute) ?? "")) }
         default:
             break
         }
+    }
+
+    /// Emits `.windowFocused` for the focused window, announcing it first if it is not yet tracked.
+    private func reportFocus() {
+        guard let window = appElement.element(kAXFocusedWindowAttribute), let id = window.windowID else {
+            send(.windowFocused(nil))
+            return
+        }
+        if let info = register(window) { send(.windowCreated(info)) }
+        send(.windowFocused(id))
     }
 
     private func trackedID(_ element: AXUIElement) -> WindowID? {
@@ -261,12 +276,12 @@ final class AppConnection: @unchecked Sendable {
         switch op {
         case .setFrame(let id, let rect):
             let actual = writeFrame(rect, to: element)
-            if reportFrame { emit(.frameApplied(id, requested: rect, actual: actual)) }
+            if reportFrame { send(.frameApplied(id, requested: rect, actual: actual)) }
         case .setPosition(let id, let point):
             let actual = writePosition(point, to: element)
             if reportFrame {
                 let requested = Rect(origin: point, size: actual?.size ?? element.size ?? Size(width: 0, height: 0))
-                emit(.frameApplied(id, requested: requested, actual: actual))
+                send(.frameApplied(id, requested: requested, actual: actual))
             }
         case .focus:
             focus(element)

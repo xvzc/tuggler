@@ -84,9 +84,9 @@ public final class AXWindowSystem: WindowSystem {
         guard connections[pid] == nil else { return }
         let connection = AppConnection(
             app: AppInfo(pid: pid, bundleID: app.bundleIdentifier, name: app.localizedName),
-            emit: { [weak self] event in
+            emit: { [weak self] connection, event in
                 // Per-source FIFO; `assumeIsolated` is valid because the block runs on the main queue.
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.deliver(event) } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.deliver(event, from: connection) } }
             },
             activateFallback: { pid in
                 DispatchQueue.main.async { _ = NSRunningApplication(processIdentifier: pid)?.activate() }
@@ -118,8 +118,10 @@ public final class AXWindowSystem: WindowSystem {
             self?.disconnect(pid: pid)
         }
         observe(workspaceCenter, NSWorkspace.didActivateApplicationNotification) { [weak self] note in
-            guard let pid = Self.application(in: note)?.processIdentifier else { return }
-            self?.connections[pid]?.reportFocusedWindow()
+            guard let app = Self.application(in: note), let self else { return }
+            // Covers apps that became `.regular` after launch.
+            if self.connections[app.processIdentifier] == nil, self.isObservable(app) { self.connect(app) }
+            self.connections[app.processIdentifier]?.reportFocusedWindow()
         }
         observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
             guard let self else { return }
@@ -138,6 +140,12 @@ public final class AXWindowSystem: WindowSystem {
     }
 
     // MARK: - Event delivery
+
+    /// Forwards a connection's event unless that connection was disconnected or replaced meanwhile.
+    private func deliver(_ event: WindowEvent, from connection: AppConnection) {
+        guard connections[connection.app.pid] === connection else { return }
+        deliver(event)
+    }
 
     /// Updates the `currentWindows()` cache, then forwards the event.
     private func deliver(_ event: WindowEvent) {
