@@ -27,7 +27,7 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         #expect(loaded.keymap.bindings.count == 45)
         #expect(loaded.keymap.bindings[try combo("alt-h")] == .focus(.west))
         #expect(loaded.keymap.bindings[try combo("alt-return")] == .exec("open -na Terminal"))
-        #expect(loaded.core.rules.rules.count == 4)
+        #expect(loaded.core.rules.rules.count == 5)
         #expect(
             loaded.core.rules.outcome(bundleID: "com.tinyspeck.slackmacgap", title: "x")?.workspace
                 == WorkspaceIndex(9))
