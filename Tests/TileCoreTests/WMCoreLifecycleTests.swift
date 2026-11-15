@@ -26,14 +26,19 @@ import Testing
             role: "AXWindow", subrole: "AXStandardWindow", isSizeSettable: false, hasFullscreenButton: true,
             hasZoomButton: true, isModal: false),
         WindowTraits(
-            role: "AXWindow", subrole: "AXStandardWindow", isSizeSettable: true, hasFullscreenButton: false,
-            hasZoomButton: false, isModal: false),
-        WindowTraits(
             role: "AXWindow", subrole: "AXStandardWindow", isSizeSettable: true, hasFullscreenButton: true,
             hasZoomButton: true, isModal: true),
     ])
     func heuristicsFloat(traits: WindowTraits) {
         #expect(Fixture.core().classify(Fixture.window(1, traits: traits)) == .managed(.floating, Fixture.ws1))
+    }
+
+    /// Terminals such as WezTerm with `window_decorations = "RESIZE"` expose no title bar buttons.
+    @Test func resizableStandardWindowWithoutTitleBarButtonsTiles() {
+        let traits = WindowTraits(
+            role: "AXWindow", subrole: "AXStandardWindow", isSizeSettable: true, hasFullscreenButton: false,
+            hasZoomButton: false, isModal: false)
+        #expect(Fixture.core().classify(Fixture.window(1, traits: traits)) == .managed(.tiled, Fixture.ws1))
     }
 
     @Test func ruleIgnoreWinsOverHeuristics() throws {
