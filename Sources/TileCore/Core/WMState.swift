@@ -1,0 +1,90 @@
+public struct MonitorState: Equatable, Sendable {
+    public var monitor: Monitor
+    public var activeWorkspace: WorkspaceIndex?
+    public var workspaceOrder: [WorkspaceIndex]
+
+    public init(monitor: Monitor, activeWorkspace: WorkspaceIndex?, workspaceOrder: [WorkspaceIndex]) {
+        self.monitor = monitor
+        self.activeWorkspace = activeWorkspace
+        self.workspaceOrder = workspaceOrder
+    }
+}
+
+public struct Workspace: Equatable, Sendable {
+    public var index: WorkspaceIndex
+    public var monitor: MonitorID
+    public var tree: BSPTree
+    public var floating: [WindowID]  // insertion order
+    public var presel: Presel?
+    public var lastFocused: WindowID?
+    public var lastFocusedTiled: WindowID?
+
+    public init(
+        index: WorkspaceIndex, monitor: MonitorID, tree: BSPTree = BSPTree(), floating: [WindowID] = [],
+        presel: Presel? = nil, lastFocused: WindowID? = nil, lastFocusedTiled: WindowID? = nil
+    ) {
+        self.index = index
+        self.monitor = monitor
+        self.tree = tree
+        self.floating = floating
+        self.presel = presel
+        self.lastFocused = lastFocused
+        self.lastFocusedTiled = lastFocusedTiled
+    }
+}
+
+public enum WindowMode: Equatable, Sendable { case tiled, floating }
+
+public enum WindowVisibility: Equatable, Sendable {
+    case shown
+    case parked(origin: Point, restore: Rect)
+}
+
+public struct ManagedWindow: Equatable, Sendable {
+    public var info: WindowInfo
+    public var workspace: WorkspaceIndex
+    public var mode: WindowMode
+    public var isWMFullscreen: Bool
+    public var isMinimized: Bool
+    public var isNativeFullscreen: Bool
+    public var floatingFrame: UnitRect?  // relative to monitor.frame
+    public var lastRequested: Rect?
+    public var lastObserved: Rect
+    public var visibility: WindowVisibility
+
+    public init(
+        info: WindowInfo, workspace: WorkspaceIndex, mode: WindowMode, isWMFullscreen: Bool = false,
+        isMinimized: Bool = false, isNativeFullscreen: Bool = false, floatingFrame: UnitRect? = nil,
+        lastRequested: Rect? = nil, lastObserved: Rect, visibility: WindowVisibility = .shown
+    ) {
+        self.info = info
+        self.workspace = workspace
+        self.mode = mode
+        self.isWMFullscreen = isWMFullscreen
+        self.isMinimized = isMinimized
+        self.isNativeFullscreen = isNativeFullscreen
+        self.floatingFrame = floatingFrame
+        self.lastRequested = lastRequested
+        self.lastObserved = lastObserved
+        self.visibility = visibility
+    }
+}
+
+public struct WMState: Equatable, Sendable {
+    public var monitors: [MonitorID: MonitorState]
+    public var workspaces: [WorkspaceIndex: Workspace]
+    public var windows: [WindowID: ManagedWindow]
+    public var ignored: Set<WindowID>
+    public var focused: WindowID?
+
+    public init(
+        monitors: [MonitorID: MonitorState] = [:], workspaces: [WorkspaceIndex: Workspace] = [:],
+        windows: [WindowID: ManagedWindow] = [:], ignored: Set<WindowID> = [], focused: WindowID? = nil
+    ) {
+        self.monitors = monitors
+        self.workspaces = workspaces
+        self.windows = windows
+        self.ignored = ignored
+        self.focused = focused
+    }
+}
