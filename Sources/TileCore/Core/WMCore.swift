@@ -38,8 +38,8 @@ public enum Effect: Equatable, Sendable {
     case log(level: LogLevel, String)
 }
 
-/// What `windowFocused` remembers while it refuses focus on an empty active workspace.
-struct EmptyWorkspaceHold: Sendable {
+/// What `windowFocused` remembers while it refuses focus that would leave the active workspace.
+struct FocusHold: Sendable {
     /// The app of the last refused window. A focus report for another app is the user's own choice.
     var refusedPID: ProcessID?
 }
@@ -73,11 +73,11 @@ public struct WMCore: Sendable {
     /// leaves the set when its workspace becomes active or when some window outside the set gets focus;
     /// from then on focusing it (e.g. Cmd+Tab) switches as usual.
     var openedInBackground: Set<WindowID> = []
-    /// Set while `.focusNone` has left the active workspace without a window to focus. It makes
-    /// `windowFocused` refuse the one stray activation macOS makes after the frontmost app quits (see
-    /// `EmptyWorkspaceHold`). Cleared by any command, a workspace switch, and focus reports that show the
-    /// user is somewhere else.
-    var emptyWorkspaceHold: EmptyWorkspaceHold?
+    /// Set when tile picks the focus itself because the focused window vanished or the active workspace was
+    /// left empty. It makes `windowFocused` refuse the one stray activation macOS makes after the frontmost
+    /// app quits (see `FocusHold`). Cleared by any command, a workspace switch, and focus reports that show
+    /// the user is somewhere else, including the picked window's own focus report.
+    var focusHold: FocusHold?
 
     public init(config: CoreConfig, monitors: [Monitor]) {
         self.config = config
@@ -106,7 +106,7 @@ public struct WMCore: Sendable {
     }
 
     public mutating func perform(_ command: Command) -> [Effect] {
-        emptyWorkspaceHold = nil
+        focusHold = nil
         return switch command {
         case .workspace(let index): switchWorkspace(to: index, emitFocus: true)
         case .sendToWorkspace(let index): send(to: index)

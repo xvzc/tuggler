@@ -51,6 +51,29 @@ private func holdingCore() -> WMCore {
         #expect(!effects.contains(.focusNone))
     }
 
+    /// Chrome on Cmd+Q: its main window closes while its floating "Hold to quit" bubble remains, macOS
+    /// activates an app on another workspace, and only then does Chrome terminate.
+    @Test func quittingAppWithAFloatingLeftoverStaysOnTheActiveWorkspace() {
+        var core = parkedWindowCore()
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 200, traits: Fixture.dialog))))
+        _ = core.handle(.windowFocused(2))
+        #expect(core.handle(.windowDestroyed(2)).focused == [3])
+        #expect(core.handle(.windowFocused(1)) == [.focus(3)])
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(core.handle(.appTerminated(200)).contains(.focusNone))
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+    }
+
+    @Test func successorsOwnFocusReportEndsTheHold() {
+        var core = parkedWindowCore()
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 200, traits: Fixture.dialog))))
+        _ = core.handle(.windowFocused(2))
+        _ = core.handle(.windowDestroyed(2))
+        _ = core.handle(.windowFocused(3))
+        _ = core.handle(.windowFocused(1))
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+
     @Test func focusOnAnotherWorkspaceIsRefusedWhileHolding() {
         var core = holdingCore()
         let effects = core.handle(.windowFocused(1))

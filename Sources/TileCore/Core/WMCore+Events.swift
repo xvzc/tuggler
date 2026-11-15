@@ -70,7 +70,7 @@ extension WMCore {
         }
         state.windows[info.id] = window
         addToWorkspace(info.id, workspace)
-        if workspace == state.activeWorkspace { emptyWorkspaceHold = nil }
+        if workspace == state.activeWorkspace { focusHold = nil }
         if isNew && workspace != state.activeWorkspace { openedInBackground.insert(info.id) }
     }
 
@@ -97,6 +97,9 @@ extension WMCore {
             if let next = successor(in: active, vacating: lostFocus.lastRequested ?? lostFocus.lastObserved) {
                 focusChanged(to: next)
                 effects.append(.focus(next))
+                // The successor may belong to a quitting app (e.g. Chrome's "Hold to quit" bubble), so its
+                // focus report may never come while macOS activates an app on another workspace.
+                focusHold = FocusHold()
             } else {
                 effects.append(holdEmptyWorkspace())
             }
@@ -112,24 +115,28 @@ extension WMCore {
     }
 
     /// An external focus change to a window on an inactive workspace switches to that workspace, except for
-    /// a window still in `openedInBackground`: focus then goes back to the active workspace. While an
-    /// empty active workspace is held, that window's focus is refused instead (tile takes focus again), and
-    /// only a window of another app than the refused one is followed.
+    /// a window still in `openedInBackground`: focus then goes back to the active workspace. While a focus
+    /// hold is set, that window's focus is refused instead (focus goes back to the active workspace's
+    /// focused window, or tile itself), and only a window of another app than the refused one is followed.
     mutating func windowFocused(_ id: WindowID?) -> [Effect] {
         guard let id, let window = state.windows[id] else {
             state.focused = nil
-            emptyWorkspaceHold = nil
+            focusHold = nil
             return []
         }
-        if var hold = emptyWorkspaceHold {
+        if var hold = focusHold {
             if window.workspace != state.activeWorkspace,
                 hold.refusedPID == nil || hold.refusedPID == window.info.pid
             {
                 hold.refusedPID = window.info.pid
-                emptyWorkspaceHold = hold
+                focusHold = hold
+                if let focused = state.focused, state.windows[focused]?.workspace == state.activeWorkspace {
+                    return [.focus(focused)]
+                }
+                state.focused = nil
                 return [.focusNone]
             }
-            emptyWorkspaceHold = nil
+            focusHold = nil
         }
         if openedInBackground.contains(id) { return refocusActiveWorkspace() }
         openedInBackground.removeAll()
