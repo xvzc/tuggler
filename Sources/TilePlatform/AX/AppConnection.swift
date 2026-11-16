@@ -14,6 +14,9 @@ final class AppConnection: @unchecked Sendable {
     private static let setupRetryDelays: [TimeInterval] = [0.5, 1, 2, 4, 8, 15]
     // A drag streams moved/resized notifications; report the frame once the stream pauses.
     private static let frameChangeDebounce: TimeInterval = 0.15
+    // A window moved or resized while the left button is held is the user dragging it or its edge: report it
+    // at this pace instead, so the layout follows live.
+    private static let liveDragInterval: TimeInterval = 0.05
     private static let fullscreenRecheckDelay: TimeInterval = 1.0
     private static let attributeRetryDelay: TimeInterval = 0.05
     private static let attributeRetryCount = 2
@@ -34,6 +37,8 @@ final class AppConnection: @unchecked Sendable {
     private var windows: [WindowID: AXUIElement] = [:]
     private var fullscreen: [WindowID: Bool] = [:]
     private var frameChangeTimers: [WindowID: CFRunLoopTimer] = [:]
+    /// Windows whose pending frame report is paced by `liveDragInterval` rather than debounced.
+    private var liveFrameChanges: Set<WindowID> = []
     private var fullscreenRecheckTimers: [WindowID: CFRunLoopTimer] = [:]
     private var pendingFrameOps: [WindowID: WindowOp] = [:]
     private var pendingFocus: WindowID?
@@ -87,6 +92,7 @@ final class AppConnection: @unchecked Sendable {
             windows.removeAll()
             for timer in frameChangeTimers.values { CFRunLoopTimerInvalidate(timer) }
             frameChangeTimers.removeAll()
+            liveFrameChanges.removeAll()
             for timer in fullscreenRecheckTimers.values { CFRunLoopTimerInvalidate(timer) }
             fullscreenRecheckTimers.removeAll()
             CFRunLoopStop(CFRunLoopGetCurrent())
@@ -141,13 +147,20 @@ final class AppConnection: @unchecked Sendable {
 
     private func send(_ event: WindowEvent) { emit(self, event) }
 
+    /// A pending live report is kept, since it reads the frame when it fires; anything else restarts the
+    /// debounce, or starts a live report while the left button is held.
     private func scheduleFrameChange(_ id: WindowID) {
-        cancelFrameChange(id)
-        frameChangeTimers[id] = after(Self.frameChangeDebounce) { [self] in
-            frameChangeTimers[id] = nil
-            guard !stopped, let frame = windows[id]?.frame else { return }
-            checkFullscreen(id)
-            send(.windowFrameChanged(id, frame))
+        if !liveFrameChanges.contains(id) {
+            if let timer = frameChangeTimers.removeValue(forKey: id) { CFRunLoopTimerInvalidate(timer) }
+            let isLive = CGEventSource.buttonState(.combinedSessionState, button: .left)
+            if isLive { liveFrameChanges.insert(id) }
+            frameChangeTimers[id] = after(isLive ? Self.liveDragInterval : Self.frameChangeDebounce) { [self] in
+                frameChangeTimers[id] = nil
+                liveFrameChanges.remove(id)
+                guard !stopped, let frame = windows[id]?.frame else { return }
+                checkFullscreen(id)
+                send(.windowFrameChanged(id, frame))
+            }
         }
         // The fullscreen attribute flips only when the transition animation ends, which can be after the
         // last resize notification.
@@ -171,6 +184,7 @@ final class AppConnection: @unchecked Sendable {
 
     private func cancelFrameChange(_ id: WindowID) {
         if let timer = frameChangeTimers.removeValue(forKey: id) { CFRunLoopTimerInvalidate(timer) }
+        liveFrameChanges.remove(id)
         if let timer = fullscreenRecheckTimers.removeValue(forKey: id) { CFRunLoopTimerInvalidate(timer) }
     }
 

@@ -75,3 +75,8 @@ import TileCore
     private(set) var updates: [[Rect]] = []
     func update(guardedRects: [Rect]) { updates.append(guardedRects) }
 }
+
+@MainActor final class FakeWindowDragSink: WindowDragSink {
+    private(set) var updates: [Set<WindowID>] = []
+    func update(draggableWindows: Set<WindowID>) { updates.append(draggableWindows) }
+}

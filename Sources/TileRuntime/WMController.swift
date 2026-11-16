@@ -13,6 +13,7 @@ import TileCore
     private let hiddenStore: HiddenStateStoring
     private let keymapSink: KeymapSink
     private let clickGuardSink: ClickGuardSink
+    private let windowDragSink: WindowDragSink
     private let logger: @Sendable (LogLevel, String) -> Void
 
     private var core: WMCore
@@ -21,6 +22,7 @@ import TileCore
     private var isShutDown = false
     private var lastStatus: ControllerStatus?
     private var lastGuardedRects: [Rect]?
+    private var lastDraggableWindows: Set<WindowID>?
 
     /// Records of a previous run whose app has not reported its windows yet. Each app's records are used
     /// when its `.appLaunched` arrives.
@@ -41,7 +43,7 @@ import TileCore
     public init(
         windowSystem: WindowSystem, overlay: OverlayPresenting, shell: ShellRunning,
         hiddenStore: HiddenStateStoring, keymapSink: KeymapSink,
-        clickGuardSink: ClickGuardSink, config: TileConfig,
+        clickGuardSink: ClickGuardSink, windowDragSink: WindowDragSink, config: TileConfig,
         logger: @escaping @Sendable (LogLevel, String) -> Void
     ) {
         self.windowSystem = windowSystem
@@ -50,6 +52,7 @@ import TileCore
         self.hiddenStore = hiddenStore
         self.keymapSink = keymapSink
         self.clickGuardSink = clickGuardSink
+        self.windowDragSink = windowDragSink
         self.logger = logger
         self.config = config
         core = WMCore(config: config.core, monitors: windowSystem.currentMonitors())
@@ -76,6 +79,7 @@ import TileCore
         }
         apply(core.handle(event))
         pushGuardedRects()
+        pushDraggableWindows()
         notifyStatusIfChanged()
     }
 
@@ -83,6 +87,16 @@ import TileCore
         guard !isShutDown else { return }
         apply(core.perform(command))
         pushGuardedRects()
+        pushDraggableWindows()
+        notifyStatusIfChanged()
+    }
+
+    /// Ignored while paused: no window is draggable then, and windows the user resizes are left alone.
+    public func handle(_ event: PointerEvent) {
+        guard !isShutDown, !isPaused else { return }
+        apply(core.handle(event))
+        pushGuardedRects()
+        pushDraggableWindows()
         notifyStatusIfChanged()
     }
 
@@ -96,6 +110,7 @@ import TileCore
             pushKeymap()
             apply(core.apply(config: newConfig.core))
             pushGuardedRects()
+            pushDraggableWindows()
         case .failure(let errors):
             lastConfigError = errors
             logger(.warning, "config not applied: \(errors.errors.map(\.description).joined(separator: "; "))")
@@ -110,12 +125,15 @@ import TileCore
         isPaused = paused
         pushKeymap()
         if paused {
+            // Ends a mouse resize or window move in progress; its writes are dropped while paused.
+            apply(core.handle(PointerEvent.cancelled))
             restoreParkedWindows()
             overlay.showPresel(nil)
         } else {
             apply(core.apply(config: config.core))
         }
         pushGuardedRects()
+        pushDraggableWindows()
         notifyStatusIfChanged()
     }
 
@@ -127,6 +145,7 @@ import TileCore
         hiddenStore.clear()
         keymapSink.update(keymap: nil, enabled: false)
         clickGuardSink.update(guardedRects: [])
+        windowDragSink.update(draggableWindows: [])
     }
 
     // MARK: - Recovery
@@ -196,6 +215,13 @@ import TileCore
         guard rects != lastGuardedRects else { return }
         lastGuardedRects = rects
         clickGuardSink.update(guardedRects: rects)
+    }
+
+    private func pushDraggableWindows() {
+        let windows = isPaused ? [] : core.draggableWindows
+        guard windows != lastDraggableWindows else { return }
+        lastDraggableWindows = windows
+        windowDragSink.update(draggableWindows: windows)
     }
 
     private func notifyStatusIfChanged() {

@@ -24,6 +24,7 @@ private struct Harness {
     let store: FakeHiddenStore
     let sink = FakeKeymapSink()
     let clickGuardSink = FakeClickGuardSink()
+    let windowDragSink = FakeWindowDragSink()
     let controller: WMController
 
     static var config: TileConfig {
@@ -34,7 +35,7 @@ private struct Harness {
         store = FakeHiddenStore(records: records)
         controller = WMController(
             windowSystem: windowSystem, overlay: overlay, shell: shell, hiddenStore: store, keymapSink: sink,
-            clickGuardSink: clickGuardSink,
+            clickGuardSink: clickGuardSink, windowDragSink: windowDragSink,
             config: Self.config, logger: { _, _ in })
     }
 
@@ -257,4 +258,34 @@ private struct Harness {
     #expect(harness.clickGuardSink.updates.last == [])
     harness.controller.setPaused(false)
     #expect(harness.clickGuardSink.updates.last == parked)
+}
+
+@MainActor
+@Test func draggableWindowsFollowTheActiveWorkspaceAndPause() {
+    let harness = Harness.withThreeWindows()
+    #expect(harness.windowDragSink.updates.last == [1, 2, 3])
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(harness.windowDragSink.updates.last == [])
+    harness.controller.perform(.workspace(Harness.ws1))
+    #expect(harness.windowDragSink.updates.last == [1, 2, 3])
+
+    harness.controller.setPaused(true)
+    #expect(harness.windowDragSink.updates.last == [])
+    harness.controller.setPaused(false)
+    #expect(harness.windowDragSink.updates.last == [1, 2, 3])
+}
+
+@MainActor
+@Test func pointerEventsMoveWindowsUnlessPaused() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.handle(.moveBegan(1, at: Point(x: 200, y: 200)))
+    harness.controller.handle(.moveDragged(to: Point(x: 250, y: 220)))
+    #expect(harness.windowSystem.allPerformedOps.contains(.focus(1)))
+    #expect(harness.setFrameIDs == [1])
+
+    harness.controller.setPaused(true)
+    harness.windowSystem.clearRecording()
+    harness.controller.handle(.moveBegan(2, at: Point(x: 1000, y: 200)))
+    harness.controller.handle(.moveDragged(to: Point(x: 1050, y: 220)))
+    #expect(harness.windowSystem.performed.isEmpty)
 }

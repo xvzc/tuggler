@@ -81,6 +81,8 @@ public struct WMCore: Sendable {
     /// app quits (see `FocusHold`). Cleared by any command, a workspace switch, and focus reports that show
     /// the user is somewhere else, including the picked window's own focus report.
     var focusHold: FocusHold?
+    /// The left mouse button and the window resize or move it drives.
+    var pointer = PointerState()
 
     public init(config: CoreConfig, monitors: [Monitor]) {
         self.config = config
@@ -105,6 +107,19 @@ public struct WMCore: Sendable {
         case .windowTitleChanged(let id, let title): windowTitleChanged(id, title)
         case .windowNativeFullscreenChanged(let id, let isFullscreen): windowNativeFullscreenChanged(id, isFullscreen)
         case .frameApplied(let id, let requested, let actual): frameApplied(id, requested: requested, actual: actual)
+        }
+    }
+
+    public mutating func handle(_ event: PointerEvent) -> [Effect] {
+        switch event {
+        case .buttonPressed(let point): buttonPressed(at: point)
+        case .buttonDragged(let point): buttonDragged(to: point)
+        case .buttonReleased(let point): buttonReleased(at: point)
+        case .releaseSettled: pointer.isPressed ? [] : endMouseResize() + endDropGrace()
+        case .moveBegan(let id, let point): beginMove(id, at: point)
+        case .moveDragged(let point): dragMove(to: point)
+        case .moveEnded(let point): endMove(at: point)
+        case .cancelled: cancelPointer()
         }
     }
 
@@ -188,11 +203,14 @@ public struct WMCore: Sendable {
     }
 
     /// Emits `.setFrame` for every laid-out window of the workspace whose target moved since its last request.
-    /// Parked, minimized and natively fullscreen windows are never written here.
+    /// Parked, minimized and natively fullscreen windows are never written here, nor is a window being moved
+    /// with the mouse (modifier or title-bar drag): it follows the pointer until released.
     private mutating func layoutEffects(for index: WorkspaceIndex, on monitor: Monitor) -> [Effect] {
         var effects: [Effect] = []
         for (id, target) in layoutTargets(of: index, on: monitor).sorted(by: { $0.key < $1.key }) {
-            guard var window = state.windows[id], window.isLaidOut else { continue }
+            guard var window = state.windows[id], window.isLaidOut, id != pointer.move?.window,
+                id != pointer.titleDragging
+            else { continue }
             if let last = window.lastRequested, last.isApproximatelyEqual(to: target, tolerance: Self.layoutTolerance) {
                 continue
             }

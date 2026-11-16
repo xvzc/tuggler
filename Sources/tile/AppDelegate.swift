@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = WMController(
             windowSystem: windowSystem, overlay: PreselOverlayWindow(), shell: ShellRunner(),
             hiddenStore: HiddenStateStore(), keymapSink: eventTap,
-            clickGuardSink: eventTap, config: config,
+            clickGuardSink: eventTap, windowDragSink: eventTap, config: config,
             logger: { level, message in Self.log(level, message) })
         self.windowSystem = windowSystem
         self.eventTap = eventTap
@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onReloadRequested = { [weak self] in self?.reloadConfig() }
         controller.onStatusChange = { [menu] status in menu.update(status) }
         eventTap.onCommand = { [weak controller] command in controller?.perform(command) }
+        eventTap.onPointer = { [weak controller] event in controller?.handle(event) }
         if let startupError { controller.applyConfig(.failure(startupError)) }
 
         eventTap.start { [menu] needsInputMonitoring in

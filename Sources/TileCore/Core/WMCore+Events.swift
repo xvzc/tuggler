@@ -118,6 +118,10 @@ extension WMCore {
         openedInBackground.remove(id)
         clampLogged.remove(id)
         if state.focused == id { state.focused = nil }
+        if pointer.resizing == id { pointer.resizing = nil }
+        if pointer.titleDragging == id { pointer.titleDragging = nil }
+        if pointer.dropped == id { pointer.dropped = nil }
+        if pointer.move?.window == id { pointer.move = nil }
     }
 
     /// An external focus change to a window on an inactive workspace switches to that workspace, except for
@@ -209,14 +213,26 @@ extension WMCore {
     /// so every user drag snaps back while an app that keeps fighting the target is re-applied only once.
     /// While a floating window's own write awaits its read-back, its reports are ignored: a resize moves the
     /// window before sizing it, and that intermediate frame must not become its floating frame.
+    /// A tiled window the user resizes with the mouse moves the dividers instead (see `followMouseResize`), one
+    /// dragged by its title bar is left where the user puts it until the release (see `followTitleDrag`) and its
+    /// reports trailing the drop are only recorded (see `PointerState.dropped`), and the reports of a window
+    /// moved with a modifier drag are only recorded: it is where tile put it.
     mutating func windowFrameChanged(_ id: WindowID, _ frame: Rect) -> [Effect] {
         guard var window = state.windows[id], window.isLaidOut else { return [] }
+        if pointer.move?.window == id || pointer.titleDragging == id {
+            state.windows[id]?.lastObserved = frame
+            return []
+        }
         if let requested = window.lastRequested,
             requested.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance)
         {
             // The window is at its target, so a lost read-back no longer matters.
             state.windows[id]?.reapplyBudget = Self.reapplyBudget
             state.windows[id]?.frameWrite = .settled
+            return []
+        }
+        if pointer.dropped == id {
+            state.windows[id]?.lastObserved = frame
             return []
         }
         let isFreeFloating = window.mode == .floating && !window.isWMFullscreen
@@ -226,6 +242,7 @@ extension WMCore {
             return []
         }
         if window.lastObserved.isApproximatelyEqual(to: frame, tolerance: Self.feedbackTolerance) { return [] }
+        if let effects = followMouseResize(id, to: frame) ?? followTitleDrag(id, to: frame) { return effects }
         window.lastObserved = frame
         if window.frameWrite == .awaitingReadBack { window.frameWrite = .changedSinceWrite }
         var effects: [Effect] = []

@@ -29,6 +29,63 @@ public enum LayoutEngine {
         return result
     }
 
+    /// The tree with the dividers on the window's moved edges placed where `frame` puts those edges, inverting
+    /// `split`. An edge moved when it is more than `tolerance` away from `previous`. An edge's divider belongs to
+    /// the nearest ancestor split of the matching axis with the window on that edge's side; an edge on the area's
+    /// boundary has none and is ignored. The window's other dividers stay where they are, even when a moved
+    /// divider above them shifts their split. Ratios are clamped to [0.1, 0.9] like `BSPTree.resize`. Returns nil
+    /// when no ratio changed.
+    public static func tree(
+        _ tree: BSPTree, followingEdgesOf id: WindowID, from previous: Rect, to frame: Rect, in area: Rect,
+        gap: Double, tolerance: Double
+    ) -> BSPTree? {
+        guard let root = tree.root, let path = sides(of: id, in: root),
+            let slot = frames(for: tree, in: area, gap: gap)[id]
+        else { return nil }
+        // Where each of the window's dividers must end up, keyed by the depth of its split.
+        var dividers: [Int: (position: Double, moved: Bool)] = [:]
+        func claim(_ axis: SplitAxis, inFirst: Bool, edge: KeyPath<Rect, Double>) {
+            guard let depth = path.lastIndex(where: { $0.axis == axis && $0.inFirst == inFirst }) else { return }
+            let moved = abs(frame[keyPath: edge] - previous[keyPath: edge]) > tolerance
+            dividers[depth] = (moved ? frame[keyPath: edge] : slot[keyPath: edge], moved)
+        }
+        claim(.horizontal, inFirst: true, edge: \.maxX)
+        claim(.horizontal, inFirst: false, edge: \.minX)
+        claim(.vertical, inFirst: true, edge: \.maxY)
+        claim(.vertical, inFirst: false, edge: \.minY)
+        guard dividers.values.contains(where: \.moved) else { return nil }
+
+        var changed = false
+        // Top-down, so each split's rect already reflects the dividers moved above it.
+        func rebuild(_ node: BSPNode, in rect: Rect, depth: Int, shifted: Bool) -> BSPNode {
+            guard case .split(let axis, var ratio, let first, let second) = node else { return node }
+            let inFirst = path[depth].inFirst
+            var shiftsBelow = shifted
+            if let divider = dividers[depth], divider.moved || shifted {
+                let (start, extent) =
+                    axis == .horizontal ? (rect.minX, rect.width - gap) : (rect.minY, rect.height - gap)
+                // `split` ends the first child at start + cut and starts the second at start + cut + gap.
+                let cut = inFirst ? divider.position - start : divider.position - gap - start
+                if extent > 0 {
+                    let adjusted = min(0.9, max(0.1, cut / extent))
+                    if adjusted != ratio {
+                        ratio = adjusted
+                        changed = true
+                        shiftsBelow = true
+                    }
+                }
+            }
+            let (firstRect, secondRect) = split(rect, axis: axis, ratio: ratio, gap: gap)
+            let child = rebuild(
+                inFirst ? first : second, in: inFirst ? firstRect : secondRect, depth: depth + 1, shifted: shiftsBelow)
+            return inFirst
+                ? .split(axis: axis, ratio: ratio, first: child, second: second)
+                : .split(axis: axis, ratio: ratio, first: first, second: child)
+        }
+        let newRoot = rebuild(root, in: area, depth: 0, shifted: false)
+        return changed ? BSPTree(root: newRoot) : nil
+    }
+
     public static func preselPreview(leafRect: Rect, presel: Presel, defaultRatio: Double, gap: Double) -> Rect {
         let newShare = presel.ratio ?? defaultRatio
         let axis: SplitAxis
@@ -122,6 +179,19 @@ public enum LayoutEngine {
             let (firstRect, secondRect) = split(rect, axis: axis, ratio: ratio, gap: gap)
             place(first, in: firstRect, gap: gap, into: &result)
             place(second, in: secondRect, gap: gap, into: &result)
+        }
+    }
+
+    /// The splits from the root down to the window's leaf: each one's axis and whether the window is in its first
+    /// child. nil when the window is not in the tree.
+    private static func sides(of id: WindowID, in node: BSPNode) -> [(axis: SplitAxis, inFirst: Bool)]? {
+        switch node {
+        case .leaf(let leafID):
+            return leafID == id ? [] : nil
+        case .split(let axis, _, let first, let second):
+            if let rest = sides(of: id, in: first) { return [(axis, true)] + rest }
+            if let rest = sides(of: id, in: second) { return [(axis, false)] + rest }
+            return nil
         }
     }
 

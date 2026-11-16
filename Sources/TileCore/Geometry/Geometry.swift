@@ -60,6 +60,11 @@ public struct Rect: Equatable, Hashable, Sendable, Codable {
         )
     }
 
+    /// Counts the top and left edges as inside and the bottom and right ones as outside.
+    public func contains(_ point: Point) -> Bool {
+        point.x >= minX && point.x < maxX && point.y >= minY && point.y < maxY
+    }
+
     public func isApproximatelyEqual(to other: Rect, tolerance: Double) -> Bool {
         abs(minX - other.minX) <= tolerance
             && abs(minY - other.minY) <= tolerance
