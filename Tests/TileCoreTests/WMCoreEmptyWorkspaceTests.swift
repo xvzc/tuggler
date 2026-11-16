@@ -64,6 +64,41 @@ private func holdingCore() -> WMCore {
         #expect(core.state.activeWorkspace == Fixture.ws2)
     }
 
+    /// Closing an app's only window on the active workspace while it has another window on another
+    /// workspace: the platform reports the destroy before the app's focus moving to its other window.
+    @Test func closingTheLastWindowOfAnAppWithAWindowElsewhereStaysOnTheEmptyWorkspace() {
+        var core = Fixture.core(rules: [])
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(1, pid: 100))))
+        _ = core.handle(.windowFocused(1))
+        _ = core.settle(core.perform(.workspace(Fixture.ws2)))
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(2, pid: 100))))
+        _ = core.handle(.windowFocused(2))
+        #expect(core.handle(.windowDestroyed(2)).contains(.focusNone))
+        #expect(core.handle(.windowFocused(1)) == [.focusNone])
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(core.state.focused == nil)
+    }
+
+    /// Workspace 2 keeps another app's window: it becomes focused, and the closed window's app focusing its
+    /// window on workspace 1 is refused.
+    @Test func closingAWindowOfAnAppWithAWindowElsewhereFocusesTheSuccessor() {
+        var core = Fixture.core(rules: [])
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(1, pid: 100))))
+        _ = core.handle(.windowFocused(1))
+        _ = core.settle(core.perform(.workspace(Fixture.ws2)))
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 300))))
+        _ = core.settle(core.handle(.windowCreated(Fixture.window(2, pid: 100))))
+        _ = core.handle(.windowFocused(2))
+        let effects = core.handle(.windowDestroyed(2))
+        _ = core.settle(effects)
+        #expect(effects.focused == [3])
+        #expect(core.handle(.windowFocused(1)) == [.focus(3)])
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(core.handle(.windowFocused(3)).isEmpty)
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+        #expect(core.state.focused == 3)
+    }
+
     @Test func successorsOwnFocusReportEndsTheHold() {
         var core = parkedWindowCore()
         _ = core.settle(core.handle(.windowCreated(Fixture.window(3, pid: 200, traits: Fixture.dialog))))

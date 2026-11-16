@@ -43,6 +43,13 @@ extension AXUIElement {
         }
     }
 
+    /// True only when the app no longer knows the element; a read failing for any other reason (e.g. a
+    /// timeout) does not count.
+    var isDestroyed: Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(self, kAXRoleAttribute as CFString, &value) == .invalidUIElement
+    }
+
     func isSettable(_ name: String) -> Bool {
         var settable: DarwinBoolean = false
         guard AXUIElementIsAttributeSettable(self, name as CFString, &settable) == .success else { return false }

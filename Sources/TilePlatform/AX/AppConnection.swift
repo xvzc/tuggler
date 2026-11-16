@@ -271,17 +271,14 @@ final class AppConnection: @unchecked Sendable {
         case kAXWindowCreatedNotification:
             if let info = register(element) { send(.windowCreated(info)) }
         case kAXUIElementDestroyedNotification:
-            // The element is already dead, so its window ID cannot be read; match by identity.
-            if let id = windows.first(where: { CFEqual($0.value, element) })?.key {
-                windows[id] = nil
-                cancelFrameChange(id)
-                fullscreen[id] = nil
-                pendingFrameOps[id] = nil
-                send(.windowDestroyed(id))
-            }
+            // The element is already dead, so its window ID cannot be read; match by identity. A window already
+            // reported destroyed by `reportDestroyedWindows` is no longer tracked, so it is not reported twice.
+            if let id = windows.first(where: { CFEqual($0.value, element) })?.key { forget(id) }
         case kAXFocusedWindowChangedNotification:
             // Only the frontmost app's focus is reported; background apps change focus silently.
-            if appElement.bool(kAXFrontmostAttribute) == true { reportFocus() }
+            guard appElement.bool(kAXFrontmostAttribute) == true else { return }
+            reportDestroyedWindows()
+            reportFocus()
         case kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification:
             if let id = trackedID(element) {
                 send(.windowMinimized(id, name == kAXWindowMiniaturizedNotification))
@@ -309,6 +306,24 @@ final class AppConnection: @unchecked Sendable {
             send(.windowCreated(info))
         }
         send(.windowFocused(id))
+    }
+
+    /// Closing the focused window posts the focus change to its sibling before the closed window's destroyed
+    /// notification. Reported in that order, the sibling's focus looks like the user's choice and can switch
+    /// workspaces; so windows already gone are reported destroyed first. By the time an AX read is answered
+    /// the app has finished the close, so the closed window's element is already invalid.
+    private func reportDestroyedWindows() {
+        for (id, element) in windows.sorted(by: { $0.key < $1.key }) where element.isDestroyed {
+            forget(id)
+        }
+    }
+
+    private func forget(_ id: WindowID) {
+        windows[id] = nil
+        cancelFrameChange(id)
+        fullscreen[id] = nil
+        pendingFrameOps[id] = nil
+        send(.windowDestroyed(id))
     }
 
     private func trackedID(_ element: AXUIElement) -> WindowID? {
