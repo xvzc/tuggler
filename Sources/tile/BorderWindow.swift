@@ -57,15 +57,24 @@ final class BorderWindow: BorderPresenting {
         // A target in another Space (the user switched Spaces) or not on screen yet gets no ring.
         let isPressed = NSEvent.pressedMouseButtons & 1 != 0
         if !isPressed { draggedWindow = nil }
-        if isPressed, let target, draggedWindow != target.window, Self.isBeingDragged(target) {
-            draggedWindow = target.window
-        }
+        let isAway = target.map { !Self.isAt($0) } ?? false
+        if !isAway || target?.window != gaveUpWaitingFor { gaveUpWaitingFor = nil }
+        if isPressed, isAway, let target { draggedWindow = target.window }
         guard let target, let primary = NSScreen.screens.first, Self.isOnScreen(target.window),
             draggedWindow != target.window
         else {
+            stopSettling()
             window.orderOut(nil)
             return
         }
+        // The window is still on its way (a move animation, e.g. returning from Show Desktop or an app easing
+        // tile's move): the ring waits, checking once per display refresh, and appears once it has arrived.
+        guard !isAway || gaveUpWaitingFor == target.window else {
+            window.orderOut(nil)
+            startSettling(target)
+            return
+        }
+        stopSettling()
         place(around: target.frame, style: target.style, primaryHeight: primary.frame.height)
         let ringID = WindowID(window.windowNumber)
         if normalWindowOrder().first(where: { $0 != ringID }) == target.window {
@@ -154,18 +163,56 @@ final class BorderWindow: BorderPresenting {
     /// window server already has it somewhere other than where tile knows it. tile only hears of such moves
     /// through AX reports about 50ms apart, so the ring is hidden from the first drag event instead of trailing
     /// behind; the core hides it too once the drag is reported, until the release.
-    private static func isBeingDragged(_ target: BorderTarget) -> Bool {
+    /// Whether the window server has the window where tile says it is. Not knowing counts as yes.
+    private static func isAt(_ target: BorderTarget) -> Bool {
         guard let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, target.window) as? [[String: Any]],
             let dict = list.first?[kCGWindowBounds as String] as? NSDictionary,
             let bounds = CGRect(dictionaryRepresentation: dict)
-        else { return false }
+        else { return true }
         let actual = Rect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height)
-        return !actual.isApproximatelyEqual(to: target.frame, tolerance: dragTolerance)
+        return actual.isApproximatelyEqual(to: target.frame, tolerance: arrivalTolerance)
     }
 
-    private static let dragTolerance = 2.0
-    /// The window seen being dragged during the current press. Its ring stays hidden until the button is
-    /// released, also while the drag pauses and the window server and tile agree on the frame again.
+    /// Polls a window still moving into place once per display refresh, for at most `settleLimit`, after
+    /// which the ring is shown regardless.
+    private func startSettling(_ target: BorderTarget) {
+        if settler != nil, settlingWindow == target.window { return }
+        stopSettling()
+        settlingWindow = target.window
+        settleDeadline = Date().addingTimeInterval(Self.settleLimit)
+        let link = window.displayLink(
+            target: DisplayLinkProxy { [weak self] in self?.settleTick() }, selector: #selector(DisplayLinkProxy.fire))
+        link.add(to: .main, forMode: .common)
+        settler = link
+    }
+
+    private func settleTick() {
+        guard let target, target.window == settlingWindow else { return stopSettling() }
+        if Date() >= settleDeadline {
+            // Never arrived (e.g. its window-server bounds differ from its AX frame for good): show it anyway.
+            gaveUpWaitingFor = target.window
+            stopSettling()
+            showBorder(target)
+        } else if Self.isAt(target) {
+            showBorder(target)
+        }
+    }
+
+    private func stopSettling() {
+        settler?.invalidate()
+        settler = nil
+        settlingWindow = nil
+    }
+
+    private static let arrivalTolerance = 2.0
+    private static let settleLimit: TimeInterval = 2
+    private var settler: CADisplayLink?
+    private var settlingWindow: WindowID?
+    private var settleDeadline = Date.distantPast
+    /// The window whose arrival timed out; its ring is shown where tile says it is until it is seen there.
+    private var gaveUpWaitingFor: WindowID?
+    /// The window seen away from tile's frame while the button is held, i.e. dragged by macOS. Its ring stays
+    /// hidden until the button is released, also while the drag pauses and both agree on the frame again.
     private var draggedWindow: WindowID?
 
     private static func isOnScreen(_ id: WindowID) -> Bool {
@@ -201,3 +248,12 @@ final class BorderWindow: BorderPresenting {
     }
 }
 
+/// The display link's target: CADisplayLink needs an Objective-C selector, which `BorderWindow` does not have.
+@MainActor
+private final class DisplayLinkProxy: NSObject {
+    private let action: @MainActor () -> Void
+
+    init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+
+    @objc func fire() { action() }
+}
