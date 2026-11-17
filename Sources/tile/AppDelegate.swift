@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.onTogglePause = { [weak self] paused in self?.controller?.setPaused(paused) }
         menu.onReload = { [weak self] in self?.reloadConfig() }
+        menu.onSelectWorkspace = { [weak self] workspace in self?.controller?.perform(.workspace(workspace)) }
         menu.onQuit = { NSApp.terminate(nil) }
 
         menu.setPermissionNote("Waiting for Accessibility permission")
