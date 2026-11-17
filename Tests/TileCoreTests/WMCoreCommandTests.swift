@@ -21,6 +21,28 @@ import Testing
         #expect(core.state.workspaces[Fixture.ws1]?.lastFocusedTiled == to)
     }
 
+    @Test func focusPrefersTheMostRecentlyFocusedAdjacentWindow() {
+        var core = Fixture.threeWindows(focused: 3)
+        _ = core.handle(.windowFocused(2))
+        #expect(core.perform(.focus(.west)) == [.focus(3)])
+        #expect(core.perform(.focus(.east)) == [.focus(2)])
+        #expect(core.perform(.focus(.west)) == [.focus(3)])
+    }
+
+    @Test func focusSkipsARecentWindowThatIsNoLongerValid() {
+        var core = Fixture.threeWindows(focused: 3)
+        _ = core.handle(.windowFocused(2))
+        _ = core.settle(core.handle(.windowMinimized(3, true)))
+        #expect(core.perform(.focus(.west)) == [.focus(1)])
+    }
+
+    @Test func focusIgnoresARecentWindowThatIsNotAdjacent() {
+        // 2 was focused last, but from 3 only 1 lies north.
+        var core = Fixture.threeWindows(focused: 2)
+        _ = core.handle(.windowFocused(3))
+        #expect(core.perform(.focus(.north)) == [.focus(1)])
+    }
+
     @Test(arguments: [
         (WindowID(1), Direction.west), (WindowID(1), Direction.north), (WindowID(2), Direction.east),
         (WindowID(3), Direction.south),
@@ -58,6 +80,13 @@ import Testing
         #expect(effects.setFrames == [1: Fixture.right, 2: Fixture.topLeft])
         #expect(effects.focused.isEmpty)
         #expect(core.state.focused == 1)
+    }
+
+    @Test func swapPrefersTheMostRecentlyFocusedAdjacentWindow() {
+        var core = Fixture.threeWindows(focused: 3)
+        _ = core.handle(.windowFocused(2))
+        let effects = core.perform(.swap(.west))
+        #expect(effects.setFrames == [2: Fixture.bottomLeft, 3: Fixture.right])
     }
 
     @Test func swapAtEdgeDoesNothing() {

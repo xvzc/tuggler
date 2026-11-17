@@ -40,10 +40,7 @@ extension WMCore {
         removeFromWorkspace(id)
         state.focused = nil
         addToWorkspace(id, index)
-        state.workspaces[index]?.lastFocused = id
-        if state.workspaces[index]?.tree.contains(id) == true {
-            state.workspaces[index]?.lastFocusedTiled = id
-        }
+        noteFocus(id, in: index)
         if follow && source == state.activeWorkspace { return switchWorkspace(to: index, emitFocus: true) }
         var effects = reconcile()
         if source == state.activeWorkspace {
@@ -77,6 +74,7 @@ extension WMCore {
         state.workspaces[index]?.floating.removeAll { $0 == id }
         if state.workspaces[index]?.lastFocused == id { state.workspaces[index]?.lastFocused = nil }
         if state.workspaces[index]?.lastFocusedTiled == id { state.workspaces[index]?.lastFocusedTiled = nil }
+        state.workspaces[index]?.focusHistory.removeAll { $0 == id }
     }
 
     /// Removes the window's leaf, cancelling a presel aimed at it.
@@ -126,10 +124,35 @@ extension WMCore {
     mutating func focusChanged(to id: WindowID) {
         guard let window = state.windows[id] else { return }
         state.focused = id
-        state.workspaces[window.workspace]?.lastFocused = id
-        if state.workspaces[window.workspace]?.tree.contains(id) == true {
-            state.workspaces[window.workspace]?.lastFocusedTiled = id
+        noteFocus(id, in: window.workspace)
+    }
+
+    private mutating func noteFocus(_ id: WindowID, in index: WorkspaceIndex) {
+        state.workspaces[index]?.lastFocused = id
+        if state.workspaces[index]?.tree.contains(id) == true {
+            state.workspaces[index]?.lastFocusedTiled = id
         }
+        state.workspaces[index]?.focusHistory.removeAll { $0 == id }
+        state.workspaces[index]?.focusHistory.append(id)
+    }
+
+    /// The window focused most recently before, among those still managed on the workspace and not minimized
+    /// or natively fullscreen.
+    func previouslyFocused(in index: WorkspaceIndex) -> WindowID? {
+        state.workspaces[index]?.focusHistory.last { isValidFocusTarget($0, in: index) }
+    }
+
+    /// How recently each valid window of the workspace had focus; higher is more recent.
+    func focusRecency(in index: WorkspaceIndex) -> [WindowID: Int] {
+        let history = state.workspaces[index]?.focusHistory ?? []
+        var recency: [WindowID: Int] = [:]
+        for (order, id) in history.enumerated() where isValidFocusTarget(id, in: index) { recency[id] = order }
+        return recency
+    }
+
+    private func isValidFocusTarget(_ id: WindowID, in index: WorkspaceIndex) -> Bool {
+        guard let window = state.windows[id] else { return false }
+        return window.workspace == index && window.isParkable
     }
 
     /// The window to focus when a workspace becomes active: its last focused window, else its first tiled

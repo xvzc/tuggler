@@ -99,7 +99,8 @@ extension WMCore {
         return id
     }
 
-    /// The tiled window of the active workspace nearest to `id` in `direction`. A tiled window is measured
+    /// The tiled window of the active workspace nearest to `id` in `direction`, preferring the one focused most
+    /// recently among those adjacent on that side. A tiled window is measured
     /// from its leaf (even when WM-fullscreen), a floating one from its own frame.
     private func neighbor(of id: WindowID, toward direction: Direction) -> WindowID? {
         guard let monitor = state.managedMonitor?.monitor, let active = state.activeWorkspace,
@@ -113,6 +114,7 @@ extension WMCore {
         }
         candidates[id] = nil
         guard let source else { return nil }
-        return LayoutEngine.neighbor(from: source, direction: direction, candidates: candidates)
+        return LayoutEngine.neighbor(
+            from: source, direction: direction, candidates: candidates, recency: focusRecency(in: active))
     }
 }

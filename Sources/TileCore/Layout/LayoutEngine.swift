@@ -100,7 +100,12 @@ public enum LayoutEngine {
         return newIsFirst ? first : second
     }
 
-    public static func neighbor(from source: Rect, direction: Direction, candidates: [WindowID: Rect]) -> WindowID? {
+    /// The window in `direction` from `source`. Among the windows adjacent on that side (the nearest edge, with
+    /// a perpendicular overlap), the one with the highest `recency` wins, so moving back and forth returns to
+    /// the window used last; without one, the ranking below decides.
+    public static func neighbor(
+        from source: Rect, direction: Direction, candidates: [WindowID: Rect], recency: [WindowID: Int] = [:]
+    ) -> WindowID? {
         // Ranking: smallest edge gap, then largest perpendicular overlap, then smallest center distance, then lower id.
         struct Rank: Comparable {
             var edgeGap: Double
@@ -116,7 +121,7 @@ public enum LayoutEngine {
             }
         }
 
-        var best: Rank?
+        var ranks: [Rank] = []
         for (id, rect) in candidates {
             let edgeGap: Double
             let overlap: Double
@@ -137,12 +142,13 @@ public enum LayoutEngine {
             guard edgeGap >= -neighborTolerance else { continue }
             let dx = rect.midX - source.midX
             let dy = rect.midY - source.midY
-            let rank = Rank(
-                edgeGap: edgeGap, overlap: overlap, centerDistance: (dx * dx + dy * dy).squareRoot(), id: id)
-            if let current = best, current < rank { continue }
-            best = rank
+            ranks.append(
+                Rank(edgeGap: edgeGap, overlap: overlap, centerDistance: (dx * dx + dy * dy).squareRoot(), id: id))
         }
-        return best?.id
+        guard let best = ranks.min() else { return nil }
+        let adjacent = ranks.filter { $0.overlap > 0 && $0.edgeGap - best.edgeGap <= neighborTolerance }
+        let recent = adjacent.compactMap { rank in recency[rank.id].map { (rank.id, $0) } }.max { $0.1 < $1.1 }
+        return recent?.0 ?? best.id
     }
 
     public static func parkSide(for main: Monitor, among all: [Monitor]) -> ParkSide {

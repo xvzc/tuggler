@@ -18,6 +18,8 @@ public struct Workspace: Equatable, Sendable {
     public var presel: Presel?
     public var lastFocused: WindowID?
     public var lastFocusedTiled: WindowID?
+    /// The workspace's windows in the order they last had focus, most recent last.
+    public var focusHistory: [WindowID] = []
 
     public init(
         index: WorkspaceIndex, monitor: MonitorID, tree: BSPTree = BSPTree(), floating: [WindowID] = [],

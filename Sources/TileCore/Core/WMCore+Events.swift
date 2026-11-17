@@ -99,7 +99,12 @@ extension WMCore {
         for id in ids.sorted() { unmanage(id) }
         var effects = reconcile()
         if let lostFocus, let active = state.activeWorkspace, lostFocus.workspace == active {
-            if let next = successor(in: active, vacating: lostFocus.lastRequested ?? lostFocus.lastObserved) {
+            // Focus goes back to the window focused before (e.g. a chat window's main window), else to the
+            // tiled window taking over the vacated area.
+            let next =
+                previouslyFocused(in: active)
+                ?? successor(in: active, vacating: lostFocus.lastRequested ?? lostFocus.lastObserved)
+            if let next {
                 focusChanged(to: next)
                 effects.append(.focus(next))
                 // The successor may belong to a quitting app (e.g. Chrome's "Hold to quit" bubble), so its
