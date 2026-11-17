@@ -13,11 +13,13 @@ struct ConfigReader {
     private(set) var errors: [ConfigError] = []
 
     mutating func readConfig(_ root: TOMLTable) -> TileConfig {
-        rejectUnknownKeys(root, allowed: ["layout", "keys", "rule"], path: "")
+        rejectUnknownKeys(root, allowed: ["layout", "border", "keys", "rule"], path: "")
         let layout = readLayout(root)
+        let border = readBorder(root)
         let keymap = readKeys(root)
         let rules = readRules(root)
-        return TileConfig(core: CoreConfig(layout: layout, rules: RuleSet(rules: rules)), keymap: keymap)
+        return TileConfig(
+            core: CoreConfig(layout: layout, rules: RuleSet(rules: rules), border: border), keymap: keymap)
     }
 
     // MARK: Layout
@@ -58,6 +60,51 @@ struct ConfigReader {
                 nonNegativeNumber(padding, "right", path: "layout.padding.right") ?? layout.padding.right
         }
         return layout
+    }
+
+    // MARK: Border
+
+    private static let borderKeys: Set<String> = ["enabled", "width", "active_color", "radius"]
+
+    private mutating func readBorder(_ root: TOMLTable) -> BorderSettings {
+        guard let table = subtable(root, "border", path: "border") else { return .defaults }
+        return BorderSettings.defaults.applying(readBorderFields(table, path: "border"))
+    }
+
+    /// The `[border]` keys present in `table`; invalid values are reported and left out.
+    private mutating func readBorderFields(_ table: TOMLTable, path: String) -> BorderOverride {
+        rejectUnknownKeys(table, allowed: Self.borderKeys, path: path)
+        var fields = BorderOverride()
+        fields.enabled = bool(table, "enabled", path: "\(path).enabled")
+        if let width = number(table, "width", path: "\(path).width") {
+            if width > 0 {
+                fields.width = width
+            } else {
+                fail("\(path).width", "must be > 0, got \(width)")
+            }
+        }
+        if let name = string(table, "active_color", path: "\(path).active_color") {
+            if let color = Self.borderColor(name) {
+                fields.color = color
+            } else {
+                fail("\(path).active_color", "expected \"accent\", \"#rrggbb\" or \"#rrggbbaa\", got \"\(name)\"")
+            }
+        }
+        fields.radius = nonNegativeNumber(table, "radius", path: "\(path).radius")
+        return fields
+    }
+
+    /// `"accent"`, `"#rrggbb"` or `"#rrggbbaa"`, case-insensitive.
+    private static func borderColor(_ name: String) -> BorderColor? {
+        let lowered = name.lowercased()
+        if lowered == "accent" { return .accent }
+        let hex = lowered.dropFirst()
+        guard lowered.hasPrefix("#"), hex.count == 6 || hex.count == 8,
+            hex.allSatisfy(\.isHexDigit), let value = UInt32(hex, radix: 16)
+        else { return nil }
+        let rgba = hex.count == 6 ? value << 8 | 0xff : value
+        func component(_ shift: UInt32) -> Double { Double(rgba >> shift & 0xff) / 255 }
+        return .rgba(RGBAColor(red: component(24), green: component(16), blue: component(8), alpha: component(0)))
     }
 
     // MARK: Keys
@@ -121,7 +168,7 @@ struct ConfigReader {
     private mutating func readRule(_ table: TOMLTable, path: String) -> Rule? {
         let errorCountBefore = errors.count
         rejectUnknownKeys(
-            table, allowed: ["app_id", "title", "float", "ignore", "workspace"], path: path)
+            table, allowed: ["app_id", "title", "float", "ignore", "workspace", "border"], path: path)
 
         let appID = string(table, "app_id", path: "\(path).app_id")
         var title: TitlePattern?
@@ -142,19 +189,28 @@ struct ConfigReader {
                 fail("\(path).workspace", "must be between 1 and 10, got \(value)")
             }
         }
+        var border: BorderOverride?
+        if let borderTable = subtable(table, "border", path: "\(path).border") {
+            border = readBorderFields(borderTable, path: "\(path).border")
+            if borderTable.keys.isEmpty {
+                fail("\(path).border", "needs at least one key (enabled, width, active_color or radius)")
+            }
+        }
 
         if !table.contains(key: "app_id") && !table.contains(key: "title") {
             fail(path, "needs at least one matcher (app_id or title)")
         }
         // Key presence, not decoded values: a malformed action is already reported above.
-        let hasOtherAction = table.contains(key: "float") || table.contains(key: "workspace")
+        let hasOtherAction =
+            table.contains(key: "float") || table.contains(key: "workspace") || table.contains(key: "border")
         if ignore && hasOtherAction {
-            fail(path, "ignore cannot be combined with float or workspace")
+            fail(path, "ignore cannot be combined with float, workspace or border")
         } else if !ignore && !hasOtherAction {
-            fail(path, "needs at least one action (float, ignore = true or workspace)")
+            fail(path, "needs at least one action (float, ignore = true, workspace or border)")
         }
         guard errors.count == errorCountBefore else { return nil }
-        return Rule(appID: appID, title: title, float: float, ignore: ignore, workspace: workspace)
+        return Rule(
+            appID: appID, title: title, float: float, ignore: ignore, workspace: workspace, border: border)
     }
 
     // MARK: Typed access

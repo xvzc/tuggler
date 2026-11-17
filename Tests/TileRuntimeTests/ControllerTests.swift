@@ -20,6 +20,7 @@ private struct Harness {
 
     let windowSystem = FakeWindowSystem(monitors: [monitor])
     let overlay = FakeOverlay()
+    let border = FakeBorder()
     let shell = FakeShell()
     let store: FakeHiddenStore
     let sink = FakeKeymapSink()
@@ -34,7 +35,7 @@ private struct Harness {
     init(records: [HiddenWindowRecord] = []) {
         store = FakeHiddenStore(records: records)
         controller = WMController(
-            windowSystem: windowSystem, overlay: overlay, shell: shell, hiddenStore: store, keymapSink: sink,
+            windowSystem: windowSystem, overlay: overlay, border: border, shell: shell, hiddenStore: store, keymapSink: sink,
             clickGuardSink: clickGuardSink, windowDragSink: windowDragSink,
             config: Self.config, logger: { _, _ in })
     }
@@ -288,4 +289,87 @@ private struct Harness {
     harness.controller.handle(.moveBegan(2, at: Point(x: 1000, y: 200)))
     harness.controller.handle(.moveDragged(to: Point(x: 1050, y: 220)))
     #expect(harness.windowSystem.performed.isEmpty)
+}
+
+// MARK: - Border
+
+@MainActor
+private func borderConfig(width: Double = 4) -> TileConfig {
+    var core = ConfigLoader.defaults.core
+    core.border = BorderSettings(enabled: true, style: BorderStyle(width: width, color: .accent, radius: 10))
+    return TileConfig(core: core, keymap: Harness.config.keymap)
+}
+
+@MainActor
+@Test func borderIsPushedAfterEveryEntryPoint() {
+    let harness = Harness.withThreeWindows()
+    var count = harness.border.shown.count
+    func expectPush(_ sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(harness.border.shown.count == count + 1, sourceLocation: sourceLocation)
+        count = harness.border.shown.count
+    }
+    harness.controller.applyConfig(.success(borderConfig()))
+    expectPush()
+    harness.windowSystem.emit(.windowFocused(1))
+    expectPush()
+    #expect(harness.border.shown.last??.window == 1)
+    // Pushed again although unchanged, so the presenter re-orders the border.
+    harness.windowSystem.emit(.windowTitleChanged(1, "x"))
+    expectPush()
+    harness.controller.perform(.focus(.east))
+    expectPush()
+    harness.controller.handle(.buttonPressed(at: Point(x: 5, y: 5)))
+    expectPush()
+    harness.controller.applyConfig(.failure(ConfigErrorList(errors: [ConfigError(path: "x", message: "y")])))
+    expectPush()
+    harness.controller.setPaused(true)
+    expectPush()
+    harness.controller.setPaused(false)
+    expectPush()
+}
+
+@MainActor
+@Test func borderIsHiddenWhilePausedAndRecomputedOnResume() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.applyConfig(.success(borderConfig()))
+    harness.windowSystem.emit(.windowFocused(2))
+    let shown = harness.border.shown.last ?? nil
+    #expect(shown?.window == 2)
+
+    harness.controller.setPaused(true)
+    #expect(harness.border.shown.last == .some(nil))
+    harness.windowSystem.emit(.windowFocused(1))
+    #expect(harness.border.shown.last == .some(nil))
+
+    harness.controller.setPaused(false)
+    #expect(harness.border.shown.last??.window == 1)
+}
+
+@MainActor
+@Test func borderIsHiddenOnShutdown() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.applyConfig(.success(borderConfig()))
+    harness.windowSystem.emit(.windowFocused(1))
+    harness.controller.shutdown()
+    #expect(harness.border.shown.last == .some(nil))
+    let count = harness.border.shown.count
+    harness.windowSystem.emit(.windowFocused(2))
+    #expect(harness.border.shown.count == count)
+}
+
+@MainActor
+@Test func reloadChangesBorderStyleAndFailedReloadKeepsIt() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.applyConfig(.success(borderConfig()))
+    harness.windowSystem.emit(.windowFocused(1))
+    #expect(harness.border.shown.last??.style.width == 4)
+
+    harness.controller.applyConfig(.success(borderConfig(width: 7)))
+    #expect(harness.border.shown.last??.style.width == 7)
+
+    harness.controller.applyConfig(.failure(ConfigErrorList(errors: [ConfigError(path: "x", message: "y")])))
+    #expect(harness.border.shown.last??.style.width == 7)
+
+    harness.controller.applyConfig(.success(Harness.config))
+    #expect(harness.border.shown.last == .some(nil))
 }

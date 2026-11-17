@@ -118,6 +118,7 @@ extension WMCore {
             if var window = state.windows[record.windowID] {
                 window.info.frame = frame
                 window.lastObserved = frame
+                window.reportedFrame = frame
                 if window.mode == .floating {
                     window.lastRequested = frame
                     window.floatingFrame = state.managedMonitor.map { UnitRect(frame, in: $0.monitor.frame) }

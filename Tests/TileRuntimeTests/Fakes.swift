@@ -43,6 +43,11 @@ import TileCore
     func showPresel(_ rect: Rect?) { shown.append(rect) }
 }
 
+@MainActor final class FakeBorder: BorderPresenting {
+    private(set) var shown: [BorderTarget?] = []
+    func showBorder(_ target: BorderTarget?) { shown.append(target) }
+}
+
 @MainActor final class FakeShell: ShellRunning {
     private(set) var commands: [String] = []
     func run(_ command: String) { commands.append(command) }

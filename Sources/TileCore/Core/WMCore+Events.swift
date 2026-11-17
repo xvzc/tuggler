@@ -223,6 +223,7 @@ extension WMCore {
     /// reports trailing the drop are only recorded (see `PointerState.dropped`), and the reports of a window
     /// moved with a modifier drag are only recorded: it is where tile put it.
     mutating func windowFrameChanged(_ id: WindowID, _ frame: Rect) -> [Effect] {
+        state.windows[id]?.reportedFrame = frame
         guard var window = state.windows[id], window.isLaidOut else { return [] }
         if pointer.move?.window == id || pointer.titleDragging == id {
             state.windows[id]?.lastObserved = frame
@@ -290,6 +291,7 @@ extension WMCore {
             window.frameWrite = .settled
             if isStale { return [] }
             window.lastObserved = actual
+            window.reportedFrame = actual
             if actual.isApproximatelyEqual(to: last, tolerance: Self.feedbackTolerance) {
                 window.reapplyBudget = Self.reapplyBudget
             } else if window.mode == .floating && !window.isWMFullscreen {

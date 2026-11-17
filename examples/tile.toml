@@ -11,6 +11,12 @@ bottom = 8
 left = 8
 right = 8
 
+[border]                        # ring around the outside of the focused window
+enabled = true                  # default false
+width = 4                       # points, > 0
+active_color = "#a6e3a1"        # "accent" (system accent colour, the default) | "#rrggbb" | "#rrggbbaa"
+radius = 10                     # the window's corner radius in points (the ring's inner edge), >= 0
+
 [keys]
 "alt-h" = "movefocus west"
 "alt-j" = "movefocus south"
@@ -34,8 +40,8 @@ right = 8
 "alt-x" = "flip horizontal"
 "alt-y" = "flip vertical"
 "alt-b" = "balance"
-"alt-shift-space" = "togglefloating"
-"alt-f" = "fullscreen"
+"alt-f" = "togglefloating"
+"alt-cmd-f" = "fullscreen"
 "alt-q" = "killactive"
 "alt-1" = "workspace 1"
 "alt-2" = "workspace 2"
@@ -63,12 +69,17 @@ right = 8
 
 # Rules: evaluated in order at window creation; FIRST match wins.
 # Matchers (at least one): app_id (exact bundle id), title (ICU regex, unanchored).
-# Actions (at least one): float = true|false, ignore = true (exclusive with others), workspace = 1..10.
+# Actions (at least one): float = true|false, ignore = true (exclusive with others), workspace = 1..10,
+#   border = { enabled, width, active_color, radius } (any of the [border] keys, laid over [border]).
+# float, workspace and ignore use the title the window had when it was created. border is matched
+# again whenever the border is drawn, against the window's current title, with the same first-match
+# order: a matching rule without border keeps the [border] settings even if a later rule has one.
 # Windows without zoom and fullscreen buttons float by default. Terminals that hide them
 # (e.g. WezTerm with window_decorations = "RESIZE") need float = false to tile.
 [[rule]]
 app_id = "com.github.wez.wezterm"
 float = false
+# border = { active_color = "#f38ba8", radius = 0 }
 
 [[rule]]
 app_id = "com.apple.systempreferences"

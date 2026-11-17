@@ -26,15 +26,19 @@ public struct Rule: Equatable, Sendable {
     public var float: Bool?
     public var ignore: Bool
     public var workspace: WorkspaceIndex?
+    /// Unlike the other actions, evaluated against the window's current title whenever the border is shown.
+    public var border: BorderOverride?
 
     public init(
-        appID: String?, title: TitlePattern?, float: Bool?, ignore: Bool, workspace: WorkspaceIndex?
+        appID: String?, title: TitlePattern?, float: Bool?, ignore: Bool, workspace: WorkspaceIndex?,
+        border: BorderOverride? = nil
     ) {
         self.appID = appID
         self.title = title
         self.float = float
         self.ignore = ignore
         self.workspace = workspace
+        self.border = border
     }
 
     /// Every matcher the rule specifies must match; `app_id` is an exact bundle id comparison.
@@ -70,5 +74,11 @@ public struct RuleSet: Equatable, Sendable {
             return RuleOutcome(float: rule.float, ignore: rule.ignore, workspace: rule.workspace)
         }
         return nil
+    }
+
+    /// The border override of the first rule matching the window now, or nil when that rule has none (or
+    /// no rule matches). First match wins here too, so a matching rule without `border` shadows later ones.
+    public func borderOverride(bundleID: String?, title: String) -> BorderOverride? {
+        rules.first { $0.matches(bundleID: bundleID, title: title) }?.border
     }
 }

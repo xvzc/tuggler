@@ -9,6 +9,7 @@ import TileCore
 
     private let windowSystem: WindowSystem
     private let overlay: OverlayPresenting
+    private let border: BorderPresenting
     private let shell: ShellRunning
     private let hiddenStore: HiddenStateStoring
     private let keymapSink: KeymapSink
@@ -41,13 +42,14 @@ import TileCore
     public var onReloadRequested: (@MainActor () -> Void)?
 
     public init(
-        windowSystem: WindowSystem, overlay: OverlayPresenting, shell: ShellRunning,
+        windowSystem: WindowSystem, overlay: OverlayPresenting, border: BorderPresenting, shell: ShellRunning,
         hiddenStore: HiddenStateStoring, keymapSink: KeymapSink,
         clickGuardSink: ClickGuardSink, windowDragSink: WindowDragSink, config: TileConfig,
         logger: @escaping @Sendable (LogLevel, String) -> Void
     ) {
         self.windowSystem = windowSystem
         self.overlay = overlay
+        self.border = border
         self.shell = shell
         self.hiddenStore = hiddenStore
         self.keymapSink = keymapSink
@@ -80,6 +82,7 @@ import TileCore
         apply(core.handle(event))
         pushGuardedRects()
         pushDraggableWindows()
+        pushBorder()
         notifyStatusIfChanged()
     }
 
@@ -88,6 +91,7 @@ import TileCore
         apply(core.perform(command))
         pushGuardedRects()
         pushDraggableWindows()
+        pushBorder()
         notifyStatusIfChanged()
     }
 
@@ -97,6 +101,7 @@ import TileCore
         apply(core.handle(event))
         pushGuardedRects()
         pushDraggableWindows()
+        pushBorder()
         notifyStatusIfChanged()
     }
 
@@ -115,6 +120,7 @@ import TileCore
             lastConfigError = errors
             logger(.warning, "config not applied: \(errors.errors.map(\.description).joined(separator: "; "))")
         }
+        pushBorder()
         notifyStatusIfChanged()
     }
 
@@ -134,6 +140,7 @@ import TileCore
         }
         pushGuardedRects()
         pushDraggableWindows()
+        pushBorder()
         notifyStatusIfChanged()
     }
 
@@ -146,6 +153,7 @@ import TileCore
         keymapSink.update(keymap: nil, enabled: false)
         clickGuardSink.update(guardedRects: [])
         windowDragSink.update(draggableWindows: [])
+        border.showBorder(nil)
     }
 
     // MARK: - Recovery
@@ -222,6 +230,12 @@ import TileCore
         guard windows != lastDraggableWindows else { return }
         lastDraggableWindows = windows
         windowDragSink.update(draggableWindows: windows)
+    }
+
+    /// Pushed after every step even when unchanged: the presenter re-orders the border above its window each
+    /// time, because that ordering does not stick across other windows' activity.
+    private func pushBorder() {
+        border.showBorder(isPaused ? nil : core.border)
     }
 
     private func notifyStatusIfChanged() {

@@ -29,8 +29,22 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         #expect(loaded.keymap.bindings[try combo("alt-return")] == .exec("open -na Terminal"))
         #expect(loaded.core.rules.rules.count == 5)
         #expect(
+            loaded.core.border
+                == BorderSettings(
+                    enabled: true,
+                    style: BorderStyle(
+                        width: 4, color: .rgba(RGBAColor(red: 0xa6 / 255, green: 0xe3 / 255, blue: 0xa1 / 255)),
+                        radius: 10)))
+        #expect(
             loaded.core.rules.outcome(bundleID: "com.tinyspeck.slackmacgap", title: "x")?.workspace
                 == WorkspaceIndex(9))
+    }
+
+    @Test func exampleFileCommentedRuleBorderLoads() throws {
+        let contents = try exampleConfigContents()
+        #expect(contents.contains("# border = {"))
+        let loaded = try config(contents.replacingOccurrences(of: "# border = {", with: "border = {"))
+        #expect(loaded.core.rules.rules.contains { $0.border != nil })
     }
 
     @Test func emptyFileGivesDefaults() throws {
@@ -178,8 +192,131 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
     }
 
     @Test func wrongSectionTypesAreErrors() {
+        #expect(errors("border = 3").map(\.path) == ["border"])
         #expect(errors("layout = 3").map(\.path) == ["layout"])
         #expect(errors("keys = 3").map(\.path) == ["keys"])
         #expect(errors("rule = 3").map(\.path) == ["rule"])
+    }
+
+    // MARK: - Border
+
+    @Test func borderDefaultsWhenAbsent() throws {
+        #expect(try config("").core.border == .defaults)
+        #expect(BorderSettings.defaults == BorderSettings(enabled: false, style: BorderStyle(width: 4, color: .accent, radius: 10)))
+    }
+
+    @Test func borderValuesAreRead() throws {
+        let loaded = try config(
+            """
+            [border]
+            enabled = true
+            width = 2.5
+            active_color = "#FF8000"
+            radius = 0
+            """)
+        #expect(
+            loaded.core.border
+                == BorderSettings(
+                    enabled: true,
+                    style: BorderStyle(width: 2.5, color: .rgba(RGBAColor(red: 1, green: 0x80 / 255, blue: 0)), radius: 0)))
+    }
+
+    @Test func borderKeysAreEachOptional() throws {
+        let base = BorderSettings.defaults
+        #expect(try config("[border]\nenabled = true").core.border.enabled == true)
+        #expect(try config("[border]\nwidth = 6").core.border.style.width == 6)
+        #expect(try config("[border]\nradius = 12.5").core.border.style.radius == 12.5)
+        #expect(try config("[border]\nwidth = 6").core.border.style.color == base.style.color)
+        #expect(try config("[border]").core.border == base)
+    }
+
+    @Test func borderColorForms() throws {
+        func color(_ value: String) throws -> BorderColor {
+            try config("[border]\nactive_color = \"\(value)\"").core.border.style.color
+        }
+        #expect(try color("accent") == .accent)
+        #expect(try color("Accent") == .accent)
+        #expect(try color("#00ff00") == .rgba(RGBAColor(red: 0, green: 1, blue: 0)))
+        #expect(try color("#00FF00") == .rgba(RGBAColor(red: 0, green: 1, blue: 0)))
+        #expect(try color("#ff000080") == .rgba(RGBAColor(red: 1, green: 0, blue: 0, alpha: 0x80 / 255)))
+    }
+
+    @Test func borderErrorsHaveCorrectPaths() {
+        let result = errors(
+            """
+            [border]
+            enabled = 1
+            width = 0
+            active_color = "red"
+            radius = -1
+            extra = true
+            """)
+        #expect(
+            result.map(\.path) == [
+                "border.extra", "border.enabled", "border.width", "border.active_color", "border.radius",
+            ])
+        #expect(errors("[border]\nwidth = -2").map(\.message) == ["must be > 0, got -2.0"])
+        #expect(errors("[border]\nwidth = \"wide\"").map(\.path) == ["border.width"])
+        #expect(errors("[border]\nactive_color = 3").map(\.path) == ["border.active_color"])
+    }
+
+    @Test func invalidHexColorsAreRejected() {
+        for value in ["#fff", "#12345", "#1234567", "#gggggg", "00ff00", "#+0ff00", "#00ff00ff00", ""] {
+            #expect(errors("[border]\nactive_color = \"\(value)\"").map(\.path) == ["border.active_color"])
+        }
+    }
+
+    @Test func ruleBorderOverrideIsRead() throws {
+        let loaded = try config(
+            """
+            [[rule]]
+            app_id = "a"
+            border = { enabled = false }
+
+            [[rule]]
+            app_id = "b"
+            float = true
+            border.width = 2
+            border.active_color = "accent"
+            border.radius = 3
+            """)
+        let rules = loaded.core.rules.rules
+        #expect(rules.map(\.border) == [
+            BorderOverride(enabled: false), BorderOverride(width: 2, color: .accent, radius: 3),
+        ])
+        #expect(rules[0].float == nil && rules[0].workspace == nil && !rules[0].ignore)
+        #expect(rules[1].float == true)
+    }
+
+    @Test func ruleBorderValidation() {
+        let result = errors(
+            """
+            [[rule]]
+            app_id = "a"
+            border = {}
+
+            [[rule]]
+            app_id = "a"
+            border = { width = 0, nope = 1 }
+
+            [[rule]]
+            app_id = "a"
+            ignore = true
+            border = { enabled = false }
+
+            [[rule]]
+            app_id = "a"
+            border = 3
+
+            [[rule]]
+            app_id = "a"
+            border = { active_color = "blue" }
+            """)
+        #expect(
+            result.map(\.path) == [
+                "rule[0].border", "rule[1].border.nope", "rule[1].border.width", "rule[2]", "rule[3].border",
+                "rule[4].border.active_color",
+            ])
+        #expect(result[3].message == "ignore cannot be combined with float, workspace or border")
     }
 }

@@ -58,6 +58,9 @@ public struct ManagedWindow: Equatable, Sendable {
     var reapplyBudget = WMCore.reapplyBudget
     /// Where the write of `lastRequested` stands; decides whether frame reports and the read-back are trusted.
     var frameWrite = FrameWrite.settled
+    /// The frame the window system last reported for the window (frame report, read-back, or adoption),
+    /// whether or not tile adopted it.
+    var reportedFrame: Rect
 
     public init(
         info: WindowInfo, workspace: WorkspaceIndex, mode: WindowMode, isWMFullscreen: Bool = false,
@@ -74,6 +77,7 @@ public struct ManagedWindow: Equatable, Sendable {
         self.lastRequested = lastRequested
         self.lastObserved = lastObserved
         self.visibility = visibility
+        reportedFrame = lastObserved
     }
 }
 

@@ -1,10 +1,12 @@
 public struct CoreConfig: Equatable, Sendable {
     public var layout: LayoutSettings
     public var rules: RuleSet
+    public var border: BorderSettings
 
-    public init(layout: LayoutSettings, rules: RuleSet) {
+    public init(layout: LayoutSettings, rules: RuleSet, border: BorderSettings = .defaults) {
         self.layout = layout
         self.rules = rules
+        self.border = border
     }
 }
 
