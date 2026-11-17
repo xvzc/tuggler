@@ -17,6 +17,22 @@ width = 4                       # points, > 0
 active_color = "#a6e3a1"        # "accent" (system accent colour, the default) | "#rrggbb" | "#rrggbbaa"
 radius = 10                     # the window's corner radius in points (the ring's inner edge), >= 0
 
+# Workspaces: number (1–10) = display name, shown in the menu bar. Names are trimmed and must be
+# 1–16 characters. Without this table, workspaces 1–10 all exist, named "1".."10". With it, only the
+# listed workspaces exist, and a key binding (workspace N, movetoworkspace N) or rule (workspace = N)
+# that references an unlisted one is an error.
+[workspaces]
+1 = "I"
+2 = "II"
+3 = "III"
+4 = "IV"
+5 = "V"
+6 = "VI"
+7 = "VII"
+8 = "VIII"
+9 = "chat"
+10 = "X"
+
 [keys]
 "alt-h" = "movefocus west"
 "alt-j" = "movefocus south"

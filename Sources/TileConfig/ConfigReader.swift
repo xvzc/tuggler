@@ -10,16 +10,29 @@ struct ConfigReader {
         padding: Insets(top: 8, bottom: 8, left: 8, right: 8)
     )
 
+    /// Longest display name accepted for a workspace, in characters; the menu bar badge is as wide as the
+    /// widest name.
+    static let maxWorkspaceNameLength = 16
+
     private(set) var errors: [ConfigError] = []
 
+    /// The workspaces key bindings and rules may reference; nil skips that check because `[workspaces]`
+    /// itself is malformed and already reported.
+    private var definedWorkspaces: Set<WorkspaceIndex>? = Set(WorkspaceIndex.all)
+
     mutating func readConfig(_ root: TOMLTable) -> TileConfig {
-        rejectUnknownKeys(root, allowed: ["layout", "border", "keys", "rule"], path: "")
+        rejectUnknownKeys(root, allowed: ["layout", "border", "workspaces", "keys", "rule"], path: "")
         let layout = readLayout(root)
         let border = readBorder(root)
+        // Before keys and rules, which are checked against the defined workspaces.
+        let workspaceNames = readWorkspaces(root)
         let keymap = readKeys(root)
         let rules = readRules(root)
         return TileConfig(
-            core: CoreConfig(layout: layout, rules: RuleSet(rules: rules), border: border), keymap: keymap)
+            core: CoreConfig(
+                layout: layout, rules: RuleSet(rules: rules), border: border,
+                definedWorkspaces: Set(workspaceNames.keys)),
+            keymap: keymap, workspaceNames: workspaceNames)
     }
 
     // MARK: Layout
@@ -107,6 +120,52 @@ struct ConfigReader {
         return .rgba(RGBAColor(red: component(24), green: component(16), blue: component(8), alpha: component(0)))
     }
 
+    // MARK: Workspaces
+
+    /// Keys are workspace numbers ("1"..."10"), values display names (trimmed, non-empty). Without the
+    /// table every workspace is defined and named by its number.
+    private mutating func readWorkspaces(_ root: TOMLTable) -> [WorkspaceIndex: String] {
+        guard root.contains(key: "workspaces") else { return TileConfig.defaultWorkspaceNames }
+        guard let table = subtable(root, "workspaces", path: "workspaces") else {
+            definedWorkspaces = nil
+            return TileConfig.defaultWorkspaceNames
+        }
+        guard !table.keys.isEmpty else {
+            fail("workspaces", "needs at least one workspace (e.g. 1 = \"main\")")
+            definedWorkspaces = nil
+            return TileConfig.defaultWorkspaceNames
+        }
+        var names: [WorkspaceIndex: String] = [:]
+        var defined: Set<WorkspaceIndex> = []
+        for key in table.keys.sorted() {
+            let path = "workspaces.\(key)"
+            // Canonical numbers only, so "01" and "1" cannot both name workspace 1.
+            guard let index = Int(key).flatMap(WorkspaceIndex.init), String(index.rawValue) == key else {
+                fail(path, "expected a workspace number between 1 and 10")
+                continue
+            }
+            // Defined even when its name is invalid, so references to it are not reported as well.
+            defined.insert(index)
+            guard let value = string(table, key, path: path) else { continue }
+            let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty {
+                fail(path, "must not be empty")
+            } else if name.count > Self.maxWorkspaceNameLength {
+                fail(path, "must be at most \(Self.maxWorkspaceNameLength) characters, got \(name.count)")
+            } else {
+                names[index] = name
+            }
+        }
+        definedWorkspaces = defined
+        return names
+    }
+
+    /// Reports `index` at `path` unless it is a defined workspace.
+    private mutating func requireDefined(_ index: WorkspaceIndex, path: String) {
+        guard let definedWorkspaces, !definedWorkspaces.contains(index) else { return }
+        fail(path, "workspace \(index.rawValue) is not defined in [workspaces]")
+    }
+
     // MARK: Keys
 
     private mutating func readKeys(_ root: TOMLTable) -> Keymap {
@@ -131,6 +190,12 @@ struct ConfigReader {
             } catch {
                 fail(path, "invalid command: \(error.message)")
                 continue
+            }
+            switch command {
+            case .workspace(let index), .sendToWorkspace(let index, _):
+                requireDefined(index, path: path)
+            default:
+                break
             }
             if let first = firstKeyForCombo[combo] {
                 fail(path, "duplicates the binding of \"\(first)\"")
@@ -184,6 +249,7 @@ struct ConfigReader {
         var workspace: WorkspaceIndex?
         if let value = integer(table, "workspace", path: "\(path).workspace") {
             if let index = Int(exactly: value).flatMap(WorkspaceIndex.init) {
+                requireDefined(index, path: "\(path).workspace")
                 workspace = index
             } else {
                 fail("\(path).workspace", "must be between 1 and 10, got \(value)")

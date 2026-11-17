@@ -16,6 +16,34 @@ private func isClose(_ a: Rect?, _ b: Rect) -> Bool {
         return core
     }
 
+    @Test func startsOnWorkspace1WhenAllAreDefined() {
+        let core = Fixture.core()
+        #expect(core.state.activeWorkspace == Fixture.ws1)
+    }
+
+    @Test func startsOnLowestDefinedWorkspaceAndAdoptsStartupWindowsThere() throws {
+        let ws9 = try #require(WorkspaceIndex(9))
+        let config = CoreConfig(
+            layout: Fixture.layout(), rules: RuleSet(rules: []), definedWorkspaces: [ws9, Fixture.ws2])
+        var core = WMCore(config: config, monitors: [Fixture.main])
+        #expect(core.state.activeWorkspace == Fixture.ws2)
+
+        let app = AppInfo(pid: 100, bundleID: "com.example.app", name: nil)
+        _ = core.settle(core.handle(.appLaunched(app, windows: [Fixture.window(1), Fixture.window(2)])))
+        #expect(core.state.windows[1]?.workspace == Fixture.ws2)
+        #expect(core.state.windows[2]?.workspace == Fixture.ws2)
+        #expect(!core.isParked(1) && !core.isParked(2))
+    }
+
+    @Test func reloadKeepsTheActiveWorkspace() {
+        var core = Fixture.core()
+        _ = core.perform(.workspace(Fixture.ws3))
+        _ = core.apply(
+            config: CoreConfig(
+                layout: Fixture.layout(), rules: RuleSet(rules: []), definedWorkspaces: [Fixture.ws1]))
+        #expect(core.state.activeWorkspace == Fixture.ws3)
+    }
+
     @Test func switchParksPreviousWorkspaceAfterPersistingIt() {
         var core = Fixture.core()
         _ = core.settle(core.handle(.windowCreated(Fixture.window(1))))

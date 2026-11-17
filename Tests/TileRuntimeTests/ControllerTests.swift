@@ -232,6 +232,24 @@ private struct Harness {
 }
 
 @MainActor
+@Test func statusReportsWorkspaceNamesOfAppliedConfig() {
+    let harness = Harness()
+    var statuses: [ControllerStatus] = []
+    harness.controller.onStatusChange = { statuses.append($0) }
+    harness.controller.start()
+    #expect(statuses.last?.workspaceNames == TileConfig.defaultWorkspaceNames)
+
+    let names = [Harness.ws1: "I", Harness.ws3: "chat"]
+    harness.controller.applyConfig(
+        .success(TileConfig(core: ConfigLoader.defaults.core, keymap: Keymap(bindings: [:]), workspaceNames: names)))
+    #expect(statuses.last?.workspaceNames == names)
+
+    let errors = ConfigErrorList(errors: [ConfigError(path: "workspaces", message: "bad")])
+    harness.controller.applyConfig(.failure(errors))
+    #expect(statuses.last?.workspaceNames == names)
+}
+
+@MainActor
 @Test func focusNoneReachesWindowSystemUnlessPaused() {
     let harness = Harness.withThreeWindows()
     harness.controller.perform(.workspace(Harness.ws2))

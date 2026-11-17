@@ -2,11 +2,18 @@ public struct CoreConfig: Equatable, Sendable {
     public var layout: LayoutSettings
     public var rules: RuleSet
     public var border: BorderSettings
+    /// The workspaces the config defines. The lowest one is active at startup; all ten workspaces exist
+    /// regardless.
+    public var definedWorkspaces: Set<WorkspaceIndex>
 
-    public init(layout: LayoutSettings, rules: RuleSet, border: BorderSettings = .defaults) {
+    public init(
+        layout: LayoutSettings, rules: RuleSet, border: BorderSettings = .defaults,
+        definedWorkspaces: Set<WorkspaceIndex> = Set(WorkspaceIndex.all)
+    ) {
         self.layout = layout
         self.rules = rules
         self.border = border
+        self.definedWorkspaces = definedWorkspaces
     }
 }
 
@@ -264,7 +271,7 @@ public struct WMCore: Sendable {
     /// All workspaces are bound to the main monitor; the active workspace survives monitor changes.
     mutating func setMonitors(_ monitors: [Monitor]) {
         guard let main = Self.mainMonitor(among: monitors) else { return }
-        let active = state.activeWorkspace ?? WorkspaceIndex.all[0]
+        let active = state.activeWorkspace ?? config.definedWorkspaces.min() ?? WorkspaceIndex.all[0]
         state.monitors = Dictionary(
             monitors.map { monitor in
                 let isManaged = monitor.id == main.id

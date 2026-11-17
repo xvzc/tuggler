@@ -242,6 +242,7 @@ import TileCore
         let status = ControllerStatus(
             paused: isPaused,
             activeWorkspace: core.state.monitors.values.first { $0.activeWorkspace != nil }?.activeWorkspace,
+            workspaceNames: config.workspaceNames,
             configError: lastConfigError?.errors.first?.description)
         guard status != lastStatus else { return }
         lastStatus = status

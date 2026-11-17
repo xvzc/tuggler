@@ -38,6 +38,9 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         #expect(
             loaded.core.rules.outcome(bundleID: "com.tinyspeck.slackmacgap", title: "x")?.workspace
                 == WorkspaceIndex(9))
+        #expect(loaded.workspaceNames.count == 10)
+        #expect(loaded.workspaceNames[try #require(WorkspaceIndex(9))] == "chat")
+        #expect(loaded.workspaceNames[try #require(WorkspaceIndex(10))] == "X")
     }
 
     @Test func exampleFileCommentedRuleBorderLoads() throws {
@@ -196,6 +199,7 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         #expect(errors("layout = 3").map(\.path) == ["layout"])
         #expect(errors("keys = 3").map(\.path) == ["keys"])
         #expect(errors("rule = 3").map(\.path) == ["rule"])
+        #expect(errors("workspaces = 3").map(\.path) == ["workspaces"])
     }
 
     // MARK: - Border
@@ -318,5 +322,145 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
                 "rule[4].border.active_color",
             ])
         #expect(result[3].message == "ignore cannot be combined with float, workspace or border")
+    }
+
+    // MARK: - Workspaces
+
+    private func ws(_ value: Int) throws -> WorkspaceIndex { try #require(WorkspaceIndex(value)) }
+
+    @Test func workspacesDefaultWhenAbsent() throws {
+        let loaded = try config("")
+        #expect(loaded.workspaceNames.count == 10)
+        #expect(loaded.workspaceNames[try ws(1)] == "1")
+        #expect(loaded.workspaceNames[try ws(10)] == "10")
+        #expect(loaded.workspaceNames == TileConfig.defaultWorkspaceNames)
+        #expect(loaded.core.definedWorkspaces == Set(WorkspaceIndex.all))
+    }
+
+    @Test func workspaceNamesAreRead() throws {
+        let loaded = try config(
+            """
+            [workspaces]
+            1 = "I"
+            2 = "  II  "
+            9 = "chat"
+            10 = "X"
+            """)
+        #expect(
+            loaded.workspaceNames == [try ws(1): "I", try ws(2): "II", try ws(9): "chat", try ws(10): "X"])
+    }
+
+    @Test func workspaceKeysMustBeNumbersFrom1To10() {
+        let result = errors(
+            """
+            [workspaces]
+            0 = "zero"
+            1 = "one"
+            11 = "eleven"
+            01 = "padded"
+            main = "main"
+            """)
+        #expect(result.map(\.path) == ["workspaces.0", "workspaces.01", "workspaces.11", "workspaces.main"])
+        #expect(result.allSatisfy { $0.message == "expected a workspace number between 1 and 10" })
+    }
+
+    @Test func workspaceNameValidation() {
+        let result = errors(
+            """
+            [workspaces]
+            1 = ""
+            2 = "   "
+            3 = 3
+            4 = "abcdefghijklmnopq"
+            5 = "abcdefghijklmnop"
+            """)
+        #expect(result.map(\.path) == ["workspaces.1", "workspaces.2", "workspaces.3", "workspaces.4"])
+        #expect(result.map(\.message) == [
+            "must not be empty", "must not be empty", "expected a string",
+            "must be at most 16 characters, got 17",
+        ])
+    }
+
+    @Test func emptyWorkspacesTableIsAnError() {
+        let result = errors(
+            """
+            [workspaces]
+
+            [keys]
+            "alt-1" = "workspace 1"
+            """)
+        #expect(result.map(\.path) == ["workspaces"])
+    }
+
+    @Test func keyBindingsToUndefinedWorkspacesAreErrors() {
+        let result = errors(
+            """
+            [workspaces]
+            1 = "I"
+
+            [keys]
+            "alt-1" = "workspace 1"
+            "alt-2" = "workspace 2"
+            "alt-cmd-1" = "movetoworkspace 1"
+            "alt-cmd-3" = "movetoworkspace 3"
+            "alt-shift-4" = "movetoworkspace 4 focus"
+            """)
+        #expect(result.map(\.path) == ["keys.alt-2", "keys.alt-cmd-3", "keys.alt-shift-4"])
+        #expect(result.map(\.message) == [
+            "workspace 2 is not defined in [workspaces]", "workspace 3 is not defined in [workspaces]",
+            "workspace 4 is not defined in [workspaces]",
+        ])
+    }
+
+    @Test func rulesToUndefinedWorkspacesAreErrors() {
+        let result = errors(
+            """
+            [workspaces]
+            1 = "I"
+
+            [[rule]]
+            app_id = "a"
+            workspace = 1
+
+            [[rule]]
+            app_id = "b"
+            workspace = 5
+            """)
+        #expect(result.map(\.path) == ["rule[1].workspace"])
+        #expect(result.first?.message == "workspace 5 is not defined in [workspaces]")
+    }
+
+    @Test func referencesToWorkspacesWithInvalidNamesAreNotReportedTwice() {
+        let result = errors(
+            """
+            [workspaces]
+            1 = ""
+
+            [keys]
+            "alt-1" = "workspace 1"
+            """)
+        #expect(result.map(\.path) == ["workspaces.1"])
+    }
+
+    @Test func configReferencingOnlyDefinedWorkspacesLoads() throws {
+        let loaded = try config(
+            """
+            [workspaces]
+            2 = "web"
+            9 = "chat"
+
+            [keys]
+            "alt-2" = "workspace 2"
+            "alt-cmd-9" = "movetoworkspace 9 focus"
+
+            [[rule]]
+            app_id = "com.tinyspeck.slackmacgap"
+            workspace = 9
+            """)
+        #expect(loaded.workspaceNames == [try ws(2): "web", try ws(9): "chat"])
+        #expect(loaded.core.definedWorkspaces == [try ws(2), try ws(9)])
+        #expect(loaded.keymap.bindings[try combo("alt-2")] == .workspace(try ws(2)))
+        #expect(loaded.keymap.bindings[try combo("alt-cmd-9")] == .sendToWorkspace(try ws(9), follow: true))
+        #expect(loaded.core.rules.rules.first?.workspace == (try ws(9)))
     }
 }
