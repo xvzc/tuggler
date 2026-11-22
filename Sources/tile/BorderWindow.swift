@@ -61,7 +61,7 @@ final class BorderWindow: BorderPresenting {
         if !isAway || target?.window != gaveUpWaitingFor { gaveUpWaitingFor = nil }
         if isPressed, isAway, let target { draggedWindow = target.window }
         guard let target, let primary = NSScreen.screens.first, Self.isOnScreen(target.window),
-            draggedWindow != target.window
+            draggedWindow != target.window, !isSystemGestureActive
         else {
             stopSettling()
             window.orderOut(nil)
@@ -86,6 +86,26 @@ final class BorderWindow: BorderPresenting {
         }
         if dumpsOrder { checkOrder(above: target.window) }
     }
+
+    /// Hides the ring while a Dock trackpad swipe runs (it would otherwise ride along into Mission Control or
+    /// the next Space) and shows it again once the swipe ends. A swipe whose end never arrives times out.
+    func systemGesture(active: Bool) {
+        gestureTimeout?.invalidate()
+        gestureTimeout = nil
+        if active {
+            gestureTimeout = Timer.scheduledTimer(withTimeInterval: Self.gestureTimeoutInterval, repeats: false) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.systemGesture(active: false) }
+            }
+        }
+        guard active != isSystemGestureActive else { return }
+        isSystemGestureActive = active
+        showBorder(target)
+    }
+
+    private static let gestureTimeoutInterval: TimeInterval = 1
+    private var isSystemGestureActive = false
+    private var gestureTimeout: Timer?
 
     private func place(around frame: Rect, style: BorderStyle, primaryHeight: Double) {
         let width = style.width
@@ -120,7 +140,7 @@ final class BorderWindow: BorderPresenting {
     /// The periodic re-apply: shows, hides or re-orders the ring only when it is not where it should be, so an
     /// idle ring costs one window-list read per tick.
     private func reapply() {
-        guard let target else { return }
+        guard let target, !isSystemGestureActive else { return }
         let shouldShow = Self.isOnScreen(target.window)
         guard shouldShow == window.isVisible else { return showBorder(target) }
         guard shouldShow else { return }

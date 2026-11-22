@@ -63,9 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startWindowManager() {
         let windowSystem = AXWindowSystem()
         let eventTap = EventTapService()
+        let border = BorderWindow()
         let (config, startupError) = loadConfig()
         let controller = WMController(
-            windowSystem: windowSystem, overlay: PreselOverlayWindow(), border: BorderWindow(), shell: ShellRunner(),
+            windowSystem: windowSystem, overlay: PreselOverlayWindow(), border: border, shell: ShellRunner(),
             hiddenStore: HiddenStateStore(), keymapSink: eventTap,
             clickGuardSink: eventTap, windowDragSink: eventTap, config: config,
             logger: { level, message in Self.log(level, message) })
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onStatusChange = { [menu] status in menu.update(status) }
         eventTap.onCommand = { [weak controller] command in controller?.perform(command) }
         eventTap.onPointer = { [weak controller] event in controller?.handle(event) }
+        eventTap.onSystemGesture = { [weak border] active in border?.systemGesture(active: active) }
         if let startupError { controller.applyConfig(.failure(startupError)) }
 
         eventTap.start { [menu] needsInputMonitoring in

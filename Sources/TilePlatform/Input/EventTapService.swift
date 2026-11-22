@@ -18,6 +18,9 @@ public final class EventTapService: KeymapSink, ClickGuardSink, WindowDragSink {
     /// Called on the main actor for left-button activity. Of a press's drags only the latest pending point is
     /// delivered.
     public var onPointer: (@MainActor (PointerEvent) -> Void)?
+    /// Called on the main actor for every event of a Dock trackpad swipe (Mission Control, App Exposé, Show
+    /// Desktop, Spaces): true while it runs, false once it ends.
+    public var onSystemGesture: (@MainActor (Bool) -> Void)?
 
     private let context: TapContext
     private var thread: Thread?
@@ -28,6 +31,11 @@ public final class EventTapService: KeymapSink, ClickGuardSink, WindowDragSink {
         context.deliver = { [weak self] command in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.onCommand?(command) }
+            }
+        }
+        context.deliverSystemGesture = { [weak self] active in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.onSystemGesture?(active) }
             }
         }
         context.deliverPointer = { [weak self] event, delay in
@@ -103,6 +111,7 @@ public final class EventTapService: KeymapSink, ClickGuardSink, WindowDragSink {
             | (1 << CGEventType.keyUp.rawValue)
             | (1 << CGEventType.flagsChanged.rawValue)
             | mouseEventTypes.reduce(0) { $0 | (1 << $1.rawValue) }
+            | (1 << DockGesture.eventType)
         let refcon = Unmanaged.passUnretained(context).toOpaque()
         guard
             let tap = CGEvent.tapCreate(
@@ -187,6 +196,7 @@ private final class TapContext: @unchecked Sendable {
     nonisolated(unsafe) var deliver: (@Sendable (Command) -> Void)?
     /// Builds the event on the main thread after the delay (seconds) and delivers it unless it is nil.
     nonisolated(unsafe) var deliverPointer: (@Sendable (@escaping @Sendable () -> PointerEvent?, Double) -> Void)?
+    nonisolated(unsafe) var deliverSystemGesture: (@Sendable (Bool) -> Void)?
     private let runLoopHolder = Mutex(RunLoopHolder())
 
     var tap: CFMachPort? {
@@ -251,6 +261,10 @@ private final class TapContext: @unchecked Sendable {
             .rightMouseDragged, .otherMouseDown, .otherMouseUp, .otherMouseDragged:
             return handleMouse(type: type, location: event.location, flags: event.flags)
         default:
+            // Observed only; never swallowed.
+            if type.rawValue == DockGesture.eventType, let active = DockGesture.isActive(event) {
+                deliverSystemGesture?(active)
+            }
             return false
         }
     }
