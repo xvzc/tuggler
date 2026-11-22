@@ -199,7 +199,6 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         #expect(errors("layout = 3").map(\.path) == ["layout"])
         #expect(errors("keys = 3").map(\.path) == ["keys"])
         #expect(errors("rule = 3").map(\.path) == ["rule"])
-        #expect(errors("workspaces = 3").map(\.path) == ["workspaces"])
     }
 
     // MARK: - Border
@@ -338,53 +337,49 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
     }
 
     @Test func workspaceNamesAreRead() throws {
-        let loaded = try config(
+        let loaded = try config(#"workspaces = ["I", "  II  ", "chat"]"#)
+        #expect(loaded.workspaceNames == [try ws(1): "I", try ws(2): "II", try ws(3): "chat"])
+        #expect(loaded.core.definedWorkspaces == [try ws(1), try ws(2), try ws(3)])
+    }
+
+    @Test func workspacesMustBeAnArray() {
+        let result = errors(
             """
             [workspaces]
             1 = "I"
-            2 = "  II  "
-            9 = "chat"
-            10 = "X"
             """)
-        #expect(
-            loaded.workspaceNames == [try ws(1): "I", try ws(2): "II", try ws(9): "chat", try ws(10): "X"])
+        #expect(result.map(\.path) == ["workspaces"])
+        #expect(result.first?.message.contains("array of names") == true)
     }
 
-    @Test func workspaceKeysMustBeNumbersFrom1To10() {
+    @Test func workspacesBelowATableGetAHint() {
         let result = errors(
             """
-            [workspaces]
-            0 = "zero"
-            1 = "one"
-            11 = "eleven"
-            01 = "padded"
-            main = "main"
+            [border]
+            workspaces = ["I"]
             """)
-        #expect(result.map(\.path) == ["workspaces.0", "workspaces.01", "workspaces.11", "workspaces.main"])
-        #expect(result.allSatisfy { $0.message == "expected a workspace number between 1 and 10" })
+        #expect(result.map(\.path) == ["border.workspaces"])
+        #expect(result.first?.message.contains("before the first [table]") == true)
+    }
+
+    @Test func atMostTenWorkspaces() {
+        let names = (1...11).map { "\"\($0)\"" }.joined(separator: ", ")
+        #expect(errors("workspaces = [\(names)]").map(\.path) == ["workspaces"])
     }
 
     @Test func workspaceNameValidation() {
-        let result = errors(
-            """
-            [workspaces]
-            1 = ""
-            2 = "   "
-            3 = 3
-            4 = "abcdefghijklmnopq"
-            5 = "abcdefghijklmnop"
-            """)
-        #expect(result.map(\.path) == ["workspaces.1", "workspaces.2", "workspaces.3", "workspaces.4"])
+        let result = errors(#"workspaces = ["", "   ", 3, "abcdefghijklmnopq", "abcdefghijklmnop"]"#)
+        #expect(result.map(\.path) == ["workspaces[0]", "workspaces[1]", "workspaces[2]", "workspaces[3]"])
         #expect(result.map(\.message) == [
             "must not be empty", "must not be empty", "expected a string",
             "must be at most 16 characters, got 17",
         ])
     }
 
-    @Test func emptyWorkspacesTableIsAnError() {
+    @Test func emptyWorkspacesIsAnError() {
         let result = errors(
             """
-            [workspaces]
+            workspaces = []
 
             [keys]
             "alt-1" = "workspace 1"
@@ -395,8 +390,7 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
     @Test func keyBindingsToUndefinedWorkspacesAreErrors() {
         let result = errors(
             """
-            [workspaces]
-            1 = "I"
+            workspaces = ["I"]
 
             [keys]
             "alt-1" = "workspace 1"
@@ -407,16 +401,15 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             """)
         #expect(result.map(\.path) == ["keys.alt-2", "keys.alt-cmd-3", "keys.alt-shift-4"])
         #expect(result.map(\.message) == [
-            "workspace 2 is not defined in [workspaces]", "workspace 3 is not defined in [workspaces]",
-            "workspace 4 is not defined in [workspaces]",
+            "workspace 2 is not defined: workspaces lists 1", "workspace 3 is not defined: workspaces lists 1",
+            "workspace 4 is not defined: workspaces lists 1",
         ])
     }
 
     @Test func rulesToUndefinedWorkspacesAreErrors() {
         let result = errors(
             """
-            [workspaces]
-            1 = "I"
+            workspaces = ["I"]
 
             [[rule]]
             app_id = "a"
@@ -427,40 +420,36 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             workspace = 5
             """)
         #expect(result.map(\.path) == ["rule[1].workspace"])
-        #expect(result.first?.message == "workspace 5 is not defined in [workspaces]")
+        #expect(result.first?.message == "workspace 5 is not defined: workspaces lists 1")
     }
 
     @Test func referencesToWorkspacesWithInvalidNamesAreNotReportedTwice() {
         let result = errors(
             """
-            [workspaces]
-            1 = ""
+            workspaces = [""]
 
             [keys]
             "alt-1" = "workspace 1"
             """)
-        #expect(result.map(\.path) == ["workspaces.1"])
+        #expect(result.map(\.path) == ["workspaces[0]"])
     }
 
     @Test func configReferencingOnlyDefinedWorkspacesLoads() throws {
         let loaded = try config(
             """
-            [workspaces]
-            2 = "web"
-            9 = "chat"
+            workspaces = ["main", "web"]
 
             [keys]
             "alt-2" = "workspace 2"
-            "alt-cmd-9" = "movetoworkspace 9 focus"
+            "alt-cmd-2" = "movetoworkspace 2 focus"
 
             [[rule]]
             app_id = "com.tinyspeck.slackmacgap"
-            workspace = 9
+            workspace = 2
             """)
-        #expect(loaded.workspaceNames == [try ws(2): "web", try ws(9): "chat"])
-        #expect(loaded.core.definedWorkspaces == [try ws(2), try ws(9)])
+        #expect(loaded.workspaceNames == [try ws(1): "main", try ws(2): "web"])
         #expect(loaded.keymap.bindings[try combo("alt-2")] == .workspace(try ws(2)))
-        #expect(loaded.keymap.bindings[try combo("alt-cmd-9")] == .sendToWorkspace(try ws(9), follow: true))
-        #expect(loaded.core.rules.rules.first?.workspace == (try ws(9)))
+        #expect(loaded.keymap.bindings[try combo("alt-cmd-2")] == .sendToWorkspace(try ws(2), follow: true))
+        #expect(loaded.core.rules.rules.first?.workspace == (try ws(2)))
     }
 }

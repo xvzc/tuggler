@@ -16,7 +16,7 @@ struct ConfigReader {
 
     private(set) var errors: [ConfigError] = []
 
-    /// The workspaces key bindings and rules may reference; nil skips that check because `[workspaces]`
+    /// The workspaces key bindings and rules may reference; nil skips that check because `workspaces`
     /// itself is malformed and already reported.
     private var definedWorkspaces: Set<WorkspaceIndex>? = Set(WorkspaceIndex.all)
 
@@ -122,31 +122,36 @@ struct ConfigReader {
 
     // MARK: Workspaces
 
-    /// Keys are workspace numbers ("1"..."10"), values display names (trimmed, non-empty). Without the
-    /// table every workspace is defined and named by its number.
+    /// `workspaces = ["I", "II", ...]`: the display names of workspaces 1, 2, ... in order (trimmed, 1–16
+    /// characters, at most 10). Without it every workspace is defined and named by its number.
     private mutating func readWorkspaces(_ root: TOMLTable) -> [WorkspaceIndex: String] {
         guard root.contains(key: "workspaces") else { return TileConfig.defaultWorkspaceNames }
-        guard let table = subtable(root, "workspaces", path: "workspaces") else {
+        let array: TOMLArray
+        do {
+            array = try root.array(forKey: "workspaces")
+        } catch {
+            fail("workspaces", "expected an array of names, e.g. workspaces = [\"I\", \"II\"]")
             definedWorkspaces = nil
             return TileConfig.defaultWorkspaceNames
         }
-        guard !table.keys.isEmpty else {
-            fail("workspaces", "needs at least one workspace (e.g. 1 = \"main\")")
+        guard array.count > 0 else {
+            fail("workspaces", "needs at least one workspace, e.g. workspaces = [\"main\"]")
             definedWorkspaces = nil
             return TileConfig.defaultWorkspaceNames
+        }
+        if array.count > WorkspaceIndex.all.count {
+            fail("workspaces", "at most \(WorkspaceIndex.all.count) workspaces, got \(array.count)")
         }
         var names: [WorkspaceIndex: String] = [:]
         var defined: Set<WorkspaceIndex> = []
-        for key in table.keys.sorted() {
-            let path = "workspaces.\(key)"
-            // Canonical numbers only, so "01" and "1" cannot both name workspace 1.
-            guard let index = Int(key).flatMap(WorkspaceIndex.init), String(index.rawValue) == key else {
-                fail(path, "expected a workspace number between 1 and 10")
-                continue
-            }
+        for (position, index) in zip(0..<array.count, WorkspaceIndex.all) {
+            let path = "workspaces[\(position)]"
             // Defined even when its name is invalid, so references to it are not reported as well.
             defined.insert(index)
-            guard let value = string(table, key, path: path) else { continue }
+            guard let value = try? array.string(atIndex: position) else {
+                fail(path, "expected a string")
+                continue
+            }
             let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
             if name.isEmpty {
                 fail(path, "must not be empty")
@@ -163,7 +168,7 @@ struct ConfigReader {
     /// Reports `index` at `path` unless it is a defined workspace.
     private mutating func requireDefined(_ index: WorkspaceIndex, path: String) {
         guard let definedWorkspaces, !definedWorkspaces.contains(index) else { return }
-        fail(path, "workspace \(index.rawValue) is not defined in [workspaces]")
+        fail(path, "workspace \(index.rawValue) is not defined: workspaces lists \(definedWorkspaces.count)")
     }
 
     // MARK: Keys
@@ -287,7 +292,9 @@ struct ConfigReader {
 
     private mutating func rejectUnknownKeys(_ table: TOMLTable, allowed: Set<String>, path: String) {
         for key in table.keys.sorted() where !allowed.contains(key) {
-            fail(path.isEmpty ? key : "\(path).\(key)", "unknown key")
+            // A top-level key written below a [table] header belongs to that table in TOML.
+            let hint = !path.isEmpty && key == "workspaces" ? " (workspaces must come before the first [table])" : ""
+            fail(path.isEmpty ? key : "\(path).\(key)", "unknown key" + hint)
         }
     }
 

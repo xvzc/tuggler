@@ -15,7 +15,7 @@ public struct TileConfig: Equatable, Sendable {
         self.workspaceNames = workspaceNames
     }
 
-    /// Used without a `[workspaces]` table: every workspace, named by its number.
+    /// Used without `workspaces`: every workspace, named by its number.
     public static let defaultWorkspaceNames: [WorkspaceIndex: String] = Dictionary(
         uniqueKeysWithValues: WorkspaceIndex.all.map { ($0, String($0.rawValue)) })
 }
