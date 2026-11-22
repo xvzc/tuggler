@@ -151,20 +151,30 @@ public enum LayoutEngine {
         return recent?.0 ?? best.id
     }
 
-    public static func parkSide(for main: Monitor, among all: [Monitor]) -> ParkSide {
-        let others = all.filter { $0.id != main.id }
-        func sharesRows(_ m: Monitor) -> Bool {
-            m.frame.minY < main.frame.maxY && m.frame.maxY > main.frame.minY
+    /// Windows of a workspace before the active one park on the left, those of a later one on the right, so
+    /// each sits on the side its workspace lies. A side shared with another monitor is avoided while the
+    /// other side is free; with both shared, the window keeps its side (multi-monitor is post-MVP).
+    public static func parkSide(
+        for workspace: WorkspaceIndex, active: WorkspaceIndex, on main: Monitor, among all: [Monitor]
+    ) -> ParkSide {
+        let leftOccupied = !isFree(.left, of: main, among: all)
+        let rightOccupied = !isFree(.right, of: main, among: all)
+        if workspace < active {
+            return leftOccupied && !rightOccupied ? .right : .left
         }
-        let leftOccupied = others.contains {
-            sharesRows($0) && $0.frame.minX < main.frame.minX && $0.frame.maxX >= main.frame.minX
+        return rightOccupied && !leftOccupied ? .left : .right
+    }
+
+    /// Whether no other monitor adjoins `main` on `side`, so a window parked there shows nowhere else.
+    public static func isFree(_ side: ParkSide, of main: Monitor, among all: [Monitor]) -> Bool {
+        !all.contains { other in
+            guard other.id != main.id, other.frame.minY < main.frame.maxY, other.frame.maxY > main.frame.minY
+            else { return false }
+            return switch side {
+            case .left: other.frame.minX < main.frame.minX && other.frame.maxX >= main.frame.minX
+            case .right: other.frame.maxX > main.frame.maxX && other.frame.minX <= main.frame.maxX
+            }
         }
-        guard leftOccupied else { return .left }
-        let rightOccupied = others.contains {
-            sharesRows($0) && $0.frame.maxX > main.frame.maxX && $0.frame.minX <= main.frame.maxX
-        }
-        // Both sides occupied: fall back to the left (multi-monitor is post-MVP).
-        return rightOccupied ? .left : .right
     }
 
     /// Parks in a bottom corner of the visible frame: only `reveal` points of the window's top-right

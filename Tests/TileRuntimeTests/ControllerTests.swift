@@ -32,12 +32,12 @@ private struct Harness {
         TileConfig(core: ConfigLoader.defaults.core, keymap: Keymap(bindings: [altA: .workspace(ws2)]))
     }
 
-    init(records: [HiddenWindowRecord] = []) {
+    init(records: [HiddenWindowRecord] = [], config: TileConfig = Harness.config) {
         store = FakeHiddenStore(records: records)
         controller = WMController(
             windowSystem: windowSystem, overlay: overlay, border: border, shell: shell, hiddenStore: store, keymapSink: sink,
             clickGuardSink: clickGuardSink, windowDragSink: windowDragSink,
-            config: Self.config, logger: { _, _ in })
+            config: config, logger: { _, _ in })
     }
 
     static func app(_ pid: ProcessID) -> AppInfo { AppInfo(pid: pid, bundleID: "com.example.\(pid)", name: nil) }
@@ -51,8 +51,8 @@ private struct Harness {
     }
 
     /// Started controller with windows 1...3 of pid 100 adopted and the recording cleared.
-    static func withThreeWindows() -> Harness {
-        let harness = Harness()
+    static func withThreeWindows(config: TileConfig = Harness.config) -> Harness {
+        let harness = Harness(config: config)
         harness.controller.start()
         harness.windowSystem.emit(.appLaunched(app(100), windows: [window(1), window(2), window(3)]))
         harness.windowSystem.clearRecording()
@@ -390,4 +390,103 @@ private func borderConfig(width: Double = 4) -> TileConfig {
 
     harness.controller.applyConfig(.success(Harness.config))
     #expect(harness.border.shown.last == .some(nil))
+}
+
+// MARK: - Animation
+
+@MainActor
+private func animatedHarness(enabled: Bool) -> Harness {
+    var config = Harness.config
+    config.animation = AnimationSettings(enabled: enabled, duration: 0.2)
+    let harness = Harness.withThreeWindows(config: config)
+    harness.windowSystem.emit(.windowFocused(1))
+    harness.windowSystem.clearRecording()
+    return harness
+}
+
+private func isAnimated(_ op: WindowOp) -> Bool {
+    switch op {
+    case .animateFrame(_, _, let duration), .animatePosition(_, _, let duration): duration == 0.2
+    default: false
+    }
+}
+
+private func isMove(_ op: WindowOp) -> Bool {
+    switch op {
+    case .setFrame, .setPosition, .animateFrame, .animatePosition: true
+    default: false
+    }
+}
+
+@MainActor
+private func moves(_ harness: Harness) -> [WindowOp] { harness.windowSystem.allPerformedOps.filter(isMove) }
+
+@MainActor
+@Test func commandsAnimateTheirMovesWhenEnabled() {
+    for command: Command in [.swap(.east), .rotate(.cw90), .workspace(Harness.ws2), .sendToWorkspace(Harness.ws2)] {
+        let harness = animatedHarness(enabled: true)
+        harness.controller.perform(command)
+        #expect(!moves(harness).isEmpty, "\(command)")
+        #expect(moves(harness).allSatisfy(isAnimated), "\(command)")
+    }
+}
+
+@MainActor
+@Test func workspaceSwitchAnimatesParking() {
+    let harness = animatedHarness(enabled: true)
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(moves(harness).contains { if case .animatePosition = $0 { true } else { false } })
+}
+
+@MainActor
+@Test func movesJumpWhenAnimationIsDisabled() {
+    let harness = animatedHarness(enabled: false)
+    harness.controller.perform(.swap(.east))
+    #expect(!moves(harness).isEmpty)
+    #expect(!moves(harness).contains(where: isAnimated))
+}
+
+@MainActor
+@Test func windowsOpeningAndClosingAnimateTheLayout() {
+    let harness = animatedHarness(enabled: true)
+    harness.windowSystem.emit(.windowCreated(Harness.window(4)))
+    #expect(!moves(harness).isEmpty)
+    #expect(moves(harness).allSatisfy(isAnimated))
+    harness.windowSystem.clearRecording()
+    harness.windowSystem.emit(.windowDestroyed(4))
+    #expect(!moves(harness).isEmpty)
+    #expect(moves(harness).allSatisfy(isAnimated))
+}
+
+@MainActor
+@Test func mouseGesturesDoNotAnimate() {
+    let harness = animatedHarness(enabled: true)
+    harness.controller.handle(.moveBegan(1, at: Point(x: 100, y: 100)))
+    harness.controller.handle(.moveDragged(to: Point(x: 900, y: 120)))
+    harness.controller.handle(.moveEnded(at: Point(x: 900, y: 120)))
+    #expect(!moves(harness).isEmpty)
+    #expect(!moves(harness).contains(where: isAnimated))
+}
+
+@MainActor
+@Test func layoutFollowingAMouseResizeDoesNotAnimate() {
+    let harness = animatedHarness(enabled: true)
+    harness.controller.handle(.buttonPressed(at: Point(x: 700, y: 400)))
+    harness.windowSystem.clearRecording()
+    // Window 1 resized from its edge while the button is held.
+    harness.windowSystem.emit(.windowFrameChanged(1, Rect(x: 8, y: 33, width: 900, height: 859)))
+    #expect(!moves(harness).contains(where: isAnimated))
+}
+
+@MainActor
+@Test func parkedWindowCrossingSidesJumpsEvenWhenAnimating() {
+    let harness = animatedHarness(enabled: true)
+    // Window 1 goes to workspace 2, which lies after workspace 1: it parks on the right.
+    harness.controller.perform(.sendToWorkspace(Harness.ws2))
+    harness.windowSystem.clearRecording()
+    // From workspace 3, workspace 2 lies before: window 1 crosses to the left without sliding over the screen.
+    harness.controller.perform(.workspace(Harness.ws3))
+    let ops = harness.windowSystem.allPerformedOps
+    #expect(ops.contains { if case .setPosition(1, _) = $0 { true } else { false } })
+    #expect(!ops.contains { if case .animatePosition(1, _, _) = $0 { true } else { false } })
 }

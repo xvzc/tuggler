@@ -107,13 +107,14 @@ private func isClose(_ a: Rect?, _ b: Rect) -> Bool {
         var core = Fixture.core(rules: [rule])
         let frame = Rect(x: 100, y: 100, width: 400, height: 300)
         let effects = core.handle(.windowCreated(Fixture.window(7, bundleID: "com.example.chat", frame: frame)))
-        let origin = Fixture.parkedOrigin(width: frame.width)
+        let origin = Fixture.parkedOriginRight()
         #expect(effects.setFrames.isEmpty)
         #expect(effects.setPositions == [7: origin])
         #expect(effects.persisted?.map(\.windowID) == [7])
         #expect(core.state.windows[7]?.workspace == Fixture.ws3)
         #expect(core.state.workspaces[Fixture.ws3]?.tree.leaves == [7])
-        #expect(core.state.windows[7]?.visibility == .parked(origin: origin, restore: frame))
+        // Parked at its own size; its restore frame is its slot on workspace 3.
+        #expect(core.state.windows[7]?.visibility == .parked(origin: origin, restore: Fixture.visible))
 
         #expect(core.perform(.workspace(Fixture.ws3)).setFrames == [7: Fixture.visible])
     }
@@ -122,7 +123,7 @@ private func isClose(_ a: Rect?, _ b: Rect) -> Bool {
         var core = twoWindowCore()
         let effects = core.perform(.sendToWorkspace(Fixture.ws2))
         #expect(effects.setFrames == [1: Fixture.visible])
-        #expect(effects.setPositions == [2: Fixture.parkedOrigin(width: Fixture.visible.width / 2)])
+        #expect(effects.setPositions == [2: Fixture.parkedOriginRight()])
         #expect(effects.focused == [1])
         #expect(core.state.focused == 1)
         #expect(core.state.workspaces[Fixture.ws1]?.tree.leaves == [1])

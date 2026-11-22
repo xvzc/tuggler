@@ -17,6 +17,8 @@ final class AppConnection: @unchecked Sendable {
     // A window moved or resized while the left button is held is the user dragging it or its edge: report it
     // at this pace instead, so the layout follows live.
     private static let liveDragInterval: TimeInterval = 0.05
+    /// Step interval of frame animations; each step is as many AX writes as the app answers in time.
+    private static let animationStepInterval: TimeInterval = 1.0 / 120
     private static let fullscreenRecheckDelay: TimeInterval = 1.0
     private static let attributeRetryDelay: TimeInterval = 0.05
     private static let attributeRetryCount = 2
@@ -41,6 +43,9 @@ final class AppConnection: @unchecked Sendable {
     private var liveFrameChanges: Set<WindowID> = []
     private var fullscreenRecheckTimers: [WindowID: CFRunLoopTimer] = [:]
     private var pendingFrameOps: [WindowID: WindowOp] = [:]
+    /// Windows easing into place, all stepped by one timer.
+    private var animations: [WindowID: FrameAnimation] = [:]
+    private var animationTimer: CFRunLoopTimer?
     private var pendingFocus: WindowID?
     private var pendingCloses: [WindowID] = []
     private var drainScheduled = false
@@ -93,6 +98,8 @@ final class AppConnection: @unchecked Sendable {
             for timer in frameChangeTimers.values { CFRunLoopTimerInvalidate(timer) }
             frameChangeTimers.removeAll()
             liveFrameChanges.removeAll()
+            animations.removeAll()
+            stopAnimationTimer()
             for timer in fullscreenRecheckTimers.values { CFRunLoopTimerInvalidate(timer) }
             fullscreenRecheckTimers.removeAll()
             CFRunLoopStop(CFRunLoopGetCurrent())
@@ -105,7 +112,9 @@ final class AppConnection: @unchecked Sendable {
         submit { [self] in
             for op in ops {
                 switch op {
-                case .setFrame(let id, _), .setPosition(let id, _): pendingFrameOps[id] = op
+                case .setFrame(let id, _), .animateFrame(let id, _, _), .setPosition(let id, _), .animatePosition(let id, _, _),
+                    .setFrameThrough(let id, _, _):
+                    pendingFrameOps[id] = op
                 case .focus(let id): pendingFocus = id
                 case .close(let id): pendingCloses.append(id)
                 }
@@ -284,7 +293,8 @@ final class AppConnection: @unchecked Sendable {
                 send(.windowMinimized(id, name == kAXWindowMiniaturizedNotification))
             }
         case kAXWindowMovedNotification, kAXWindowResizedNotification:
-            guard let id = trackedID(element) else { return }
+            // tile's own animation steps; the arrival is reported as `.frameApplied`.
+            guard let id = trackedID(element), animations[id] == nil else { return }
             // Entering or leaving fullscreen resizes the window; it is checked now and again later.
             checkFullscreen(id)
             scheduleFrameChange(id)
@@ -323,6 +333,7 @@ final class AppConnection: @unchecked Sendable {
         cancelFrameChange(id)
         fullscreen[id] = nil
         pendingFrameOps[id] = nil
+        animations[id] = nil
         send(.windowDestroyed(id))
     }
 
@@ -357,9 +368,24 @@ final class AppConnection: @unchecked Sendable {
     @discardableResult
     private func execute(_ op: WindowOp, reportFrame: Bool) -> Bool {
         guard !stopped, let element = windows[op.windowID] else { return false }
+        // Any newer write for the window supersedes its animation.
+        if case .focus = op {} else if case .close = op {} else { animations[op.windowID] = nil }
         switch op {
+        case .animateFrame(let id, let rect, let duration):
+            animate(id, element, to: rect, duration: duration, reportFrame: reportFrame)
+        case .animatePosition(let id, let point, let duration):
+            guard let size = element.size else { return execute(.setPosition(id, point), reportFrame: reportFrame) }
+            animate(id, element, to: Rect(origin: point, size: size), duration: duration, reportFrame: reportFrame)
         case .setFrame(let id, let rect):
             let actual = writeFrame(rect, to: element)
+            if reportFrame { send(.frameApplied(id, requested: rect, actual: actual)) }
+        case .setFrameThrough(let id, let rect, let through):
+            let actual = withEnhancedUserInterfaceDisabled { () -> Rect? in
+                var ok = element.setPosition(through) == .success
+                ok = element.setSize(rect.size) == .success && ok
+                ok = element.setPosition(rect.origin) == .success && ok
+                return ok ? element.frame : nil
+            }
             if reportFrame { send(.frameApplied(id, requested: rect, actual: actual)) }
         case .setPosition(let id, let point):
             let actual = writePosition(point, to: element)
@@ -414,16 +440,89 @@ final class AppConnection: @unchecked Sendable {
         return nil
     }
 
+    // MARK: - Frame animations (connection thread)
+
+    /// Starts easing the window to `rect`. Only queued writes animate; immediate ones (pause, shutdown) and
+    /// windows already there jump.
+    private func animate(_ id: WindowID, _ element: AXUIElement, to rect: Rect, duration: Double, reportFrame: Bool) {
+        guard reportFrame, let from = element.frame, !from.isApproximatelyEqual(to: rect, tolerance: 0.5) else {
+            let actual = writeFrame(rect, to: element)
+            if reportFrame { send(.frameApplied(id, requested: rect, actual: actual)) }
+            return
+        }
+        cancelFrameChange(id)
+        animations[id] = FrameAnimation(from: from, to: rect, start: CFAbsoluteTimeGetCurrent(), duration: duration)
+        startAnimationTimer()
+    }
+
+    private func startAnimationTimer() {
+        guard animationTimer == nil else { return }
+        let timer = CFRunLoopTimerCreateWithHandler(
+            nil, CFAbsoluteTimeGetCurrent(), Self.animationStepInterval, 0, 0
+        ) { [self] _ in stepAnimations() }
+        CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .defaultMode)
+        animationTimer = timer
+    }
+
+    private func stopAnimationTimer() {
+        if let timer = animationTimer { CFRunLoopTimerInvalidate(timer) }
+        animationTimer = nil
+    }
+
+    /// Writes each animating window's frame for the current time. Steps the app answers slowly are simply
+    /// skipped: the next step is computed from the clock, so the animation keeps its duration.
+    private func stepAnimations() {
+        guard !stopped else { return stopAnimationTimer() }
+        let now = CFAbsoluteTimeGetCurrent()
+        withEnhancedUserInterfaceDisabled {
+            for (id, animation) in animations.sorted(by: { $0.key < $1.key }) {
+                guard let element = windows[id] else {
+                    animations[id] = nil
+                    continue
+                }
+                let t = (now - animation.start) / animation.duration
+                if t >= 1 {
+                    animations[id] = nil
+                    let actual = writeFrame(animation.to, to: element)
+                    send(.frameApplied(id, requested: animation.to, actual: actual))
+                } else {
+                    writeStep(Easing.interpolate(animation.from, animation.to, Easing.expoOut(t)), animation, element)
+                }
+            }
+        }
+        if animations.isEmpty { stopAnimationTimer() }
+    }
+
+    /// One intermediate frame, without read-backs. A move between equal sizes writes only the position.
+    private func writeStep(_ rect: Rect, _ animation: FrameAnimation, _ element: AXUIElement) {
+        let sameSize =
+            abs(animation.from.width - animation.to.width) <= 0.5
+            && abs(animation.from.height - animation.to.height) <= 0.5
+        if !sameSize { _ = element.setSize(rect.size) }
+        _ = element.setPosition(rect.origin)
+    }
+
     /// Returns the read-back frame, or nil when a write or the read-back failed.
     private func writeFrame(_ rect: Rect, to window: AXUIElement) -> Rect? {
         withEnhancedUserInterfaceDisabled {
             var ok = true
-            let sizeUnchanged = window.size.map {
+            let current = window.size
+            let sizeUnchanged = current.map {
                 abs($0.width - rect.width) <= 0.5 && abs($0.height - rect.height) <= 0.5
             } ?? false
-            ok = window.setPosition(rect.origin) == .success
-            if !sizeUnchanged {
-                ok = window.setSize(rect.size) == .success && ok
+            if sizeUnchanged {
+                ok = window.setPosition(rect.origin) == .success
+            } else {
+                // A narrower window is resized before it moves and a wider one after, so neither step shows
+                // more of it than the end state does: a window parked off the left edge stays off screen.
+                let narrower = current.map { rect.width < $0.width - 0.5 } ?? false
+                if narrower {
+                    ok = window.setSize(rect.size) == .success
+                    ok = window.setPosition(rect.origin) == .success && ok
+                } else {
+                    ok = window.setPosition(rect.origin) == .success
+                    ok = window.setSize(rect.size) == .success && ok
+                }
                 // Resizing can move the window (e.g. clamped against a screen edge); correct it.
                 if let position = window.position, position != rect.origin {
                     ok = window.setPosition(rect.origin) == .success && ok
@@ -463,4 +562,12 @@ private func axObserverCallback(
     guard let refcon else { return }
     Unmanaged<AppConnection>.fromOpaque(refcon).takeUnretainedValue()
         .handle(notification: notification as String, element: element)
+}
+
+/// A window easing from `from` to `to` over `duration` seconds from `start`.
+private struct FrameAnimation {
+    var from: Rect
+    var to: Rect
+    var start: CFAbsoluteTime
+    var duration: Double
 }

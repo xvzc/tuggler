@@ -23,6 +23,10 @@ width = 4                       # points, > 0
 active_color = "#a6e3a1"        # "accent" (system accent colour, the default) | "#rrggbb" | "#rrggbbaa"
 radius = 10                     # the window's corner radius in points (the ring's inner edge), >= 0
 
+[animation]                     # windows tile moves or resizes ease into place: most of the way at once,
+enabled = false                 # then a slow finish. Moves that follow the mouse are never animated.
+duration = 250                  # milliseconds, > 0 and <= 1000
+
 [keys]
 "alt-h" = "movefocus west"
 "alt-j" = "movefocus south"

@@ -61,6 +61,14 @@ public struct ManagedWindow: Equatable, Sendable {
     /// The frame the window system last reported for the window (frame report, read-back, or adoption),
     /// whether or not tile adopted it.
     var reportedFrame: Rect
+    /// The size of a parked window, as parked or last reported; its park origin and reveal depend on it.
+    var parkedSize = Size(width: 0, height: 0)
+    /// The park write of a window being parked is still on its way; on arrival the window is resized to its
+    /// `restore` frame, where nobody sees it.
+    var resizeOnArrival = false
+    /// The size last requested for the parked window. An app that refuses it (a minimum size) is not asked
+    /// again until the layout asks for another size.
+    var parkResizeRequested: Size?
 
     public init(
         info: WindowInfo, workspace: WorkspaceIndex, mode: WindowMode, isWMFullscreen: Bool = false,

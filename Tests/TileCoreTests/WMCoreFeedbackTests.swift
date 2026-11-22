@@ -31,7 +31,7 @@ import Testing
 
     @Test func externalChangeIsReappliedOnce() {
         var core = settledCore()
-        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 50))) == [.setFrame(1, Fixture.visible)])
+        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 50))) == [.setFrame(1, Fixture.visible, animated: false)])
         #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 80))).isEmpty)
     }
 
@@ -39,7 +39,7 @@ import Testing
         var core = settledCore()
         for delta in [50.0, 80.0, 120.0] {
             let effects = core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: delta)))
-            #expect(effects == [.setFrame(1, Fixture.visible)])
+            #expect(effects == [.setFrame(1, Fixture.visible, animated: false)])
             // The re-applied write lands at the target.
             _ = core.settle(effects)
         }
@@ -51,7 +51,7 @@ import Testing
         #expect(core.state.windows[1]?.reapplyBudget == 0)
         #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 1))).isEmpty)
         #expect(core.state.windows[1]?.reapplyBudget == 1)
-        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 60))) == [.setFrame(1, Fixture.visible)])
+        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.visible, by: 60))) == [.setFrame(1, Fixture.visible, animated: false)])
     }
 
     @Test func readBackAwayFromTargetKeepsBudgetSpent() {
@@ -69,7 +69,7 @@ import Testing
         #expect(core.state.windows[1]?.reapplyBudget == 0)
         _ = core.settle(core.handle(.windowCreated(Fixture.window(2))))
         #expect(core.state.windows[1]?.reapplyBudget == 1)
-        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.left, by: 30))) == [.setFrame(1, Fixture.left)])
+        #expect(core.handle(.windowFrameChanged(1, moved(Fixture.left, by: 30))) == [.setFrame(1, Fixture.left, animated: false)])
     }
 
     @Test func reapplyBudgetStopsLoopsWithAnAppThatKeepsResizing() {
@@ -81,7 +81,7 @@ import Testing
         while !pending.isEmpty, rounds < 20 {
             rounds += 1
             var next: [Effect] = []
-            for case .setFrame(let id, let rect) in pending {
+            for case .setFrame(let id, let rect, _) in pending {
                 writes += 1
                 let enforced = Rect(x: rect.minX, y: rect.minY, width: 1000 + Double(rounds) * 10, height: rect.height)
                 next += core.handle(.windowFrameChanged(id, enforced))

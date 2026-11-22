@@ -201,6 +201,29 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         #expect(errors("rule = 3").map(\.path) == ["rule"])
     }
 
+    // MARK: - Animation
+
+    @Test func animationDefaultsWhenAbsent() throws {
+        #expect(try config("").animation == .defaults)
+        #expect(AnimationSettings.defaults == AnimationSettings(enabled: false, duration: 0.25))
+    }
+
+    @Test func animationValuesAreRead() throws {
+        let loaded = try config(
+            """
+            [animation]
+            enabled = true
+            duration = 180
+            """)
+        #expect(loaded.animation == AnimationSettings(enabled: true, duration: 0.18))
+    }
+
+    @Test func animationRejectsBadValues() {
+        #expect(errors("[animation]\nduration = 0").map(\.path) == ["animation.duration"])
+        #expect(errors("[animation]\nduration = 1500").map(\.path) == ["animation.duration"])
+        #expect(errors("[animation]\nspeed = 1").map(\.path) == ["animation.speed"])
+    }
+
     // MARK: - Border
 
     @Test func borderDefaultsWhenAbsent() throws {

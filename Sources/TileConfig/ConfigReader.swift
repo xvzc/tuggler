@@ -21,9 +21,10 @@ struct ConfigReader {
     private var definedWorkspaces: Set<WorkspaceIndex>? = Set(WorkspaceIndex.all)
 
     mutating func readConfig(_ root: TOMLTable) -> TileConfig {
-        rejectUnknownKeys(root, allowed: ["layout", "border", "workspaces", "keys", "rule"], path: "")
+        rejectUnknownKeys(root, allowed: ["layout", "border", "animation", "workspaces", "keys", "rule"], path: "")
         let layout = readLayout(root)
         let border = readBorder(root)
+        let animation = readAnimation(root)
         // Before keys and rules, which are checked against the defined workspaces.
         let workspaceNames = readWorkspaces(root)
         let keymap = readKeys(root)
@@ -32,7 +33,7 @@ struct ConfigReader {
             core: CoreConfig(
                 layout: layout, rules: RuleSet(rules: rules), border: border,
                 definedWorkspaces: Set(workspaceNames.keys)),
-            keymap: keymap, workspaceNames: workspaceNames)
+            keymap: keymap, workspaceNames: workspaceNames, animation: animation)
     }
 
     // MARK: Layout
@@ -118,6 +119,26 @@ struct ConfigReader {
         let rgba = hex.count == 6 ? value << 8 | 0xff : value
         func component(_ shift: UInt32) -> Double { Double(rgba >> shift & 0xff) / 255 }
         return .rgba(RGBAColor(red: component(24), green: component(16), blue: component(8), alpha: component(0)))
+    }
+
+    // MARK: Animation
+
+    static let maxAnimationDuration = 1000.0
+
+    /// `enabled` and `duration` in milliseconds (0 < duration <= 1000).
+    private mutating func readAnimation(_ root: TOMLTable) -> AnimationSettings {
+        var animation = AnimationSettings.defaults
+        guard let table = subtable(root, "animation", path: "animation") else { return animation }
+        rejectUnknownKeys(table, allowed: ["enabled", "duration"], path: "animation")
+        animation.enabled = bool(table, "enabled", path: "animation.enabled") ?? animation.enabled
+        if let duration = number(table, "duration", path: "animation.duration") {
+            if duration > 0 && duration <= Self.maxAnimationDuration {
+                animation.duration = duration / 1000
+            } else {
+                fail("animation.duration", "must be between 0 and \(Int(Self.maxAnimationDuration)) ms, got \(duration)")
+            }
+        }
+        return animation
     }
 
     // MARK: Workspaces

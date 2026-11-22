@@ -36,8 +36,14 @@ public struct HiddenWindowRecord: Equatable, Sendable, Codable {
 public enum LogLevel: Sendable { case debug, info, warning, error }
 
 public enum Effect: Equatable, Sendable {
-    case setFrame(WindowID, Rect)
-    case setPosition(WindowID, Point)  // park
+    /// Moves and resizes a window. With `animated` it eases into place when `[animation]` is enabled.
+    case setFrame(WindowID, Rect, animated: Bool = true)
+    /// Moves a window keeping its size (parking). With `animated` it eases into place when `[animation]` is
+    /// enabled.
+    case setPosition(WindowID, Point, animated: Bool = true)
+    /// Resizes a parked window out of sight: it jumps to `through`, a corner where it grows and shrinks off
+    /// screen, is resized there, and jumps to the rect's origin. Never animated.
+    case setParkedFrame(WindowID, Rect, through: Point)
     case focus(WindowID)
     case close(WindowID)  // press the window's close button; the app decides (e.g. a save prompt)
     case focusNone  // no managed window should have focus; make tile itself frontmost
@@ -119,7 +125,12 @@ public struct WMCore: Sendable {
         }
     }
 
+    /// Windows moved by the mouse, or snapped into place when it lets go, follow it without animation.
     public mutating func handle(_ event: PointerEvent) -> [Effect] {
+        pointerEffects(event).map(Self.unanimated)
+    }
+
+    private mutating func pointerEffects(_ event: PointerEvent) -> [Effect] {
         switch event {
         case .buttonPressed(let point): buttonPressed(at: point)
         case .buttonDragged(let point): buttonDragged(to: point)
@@ -129,6 +140,14 @@ public struct WMCore: Sendable {
         case .moveDragged(let point): dragMove(to: point)
         case .moveEnded(let point): endMove(at: point)
         case .cancelled: cancelPointer()
+        }
+    }
+
+    private static func unanimated(_ effect: Effect) -> Effect {
+        switch effect {
+        case .setFrame(let id, let rect, _): .setFrame(id, rect, animated: false)
+        case .setPosition(let id, let point, _): .setPosition(id, point, animated: false)
+        default: effect
         }
     }
 
@@ -227,7 +246,8 @@ public struct WMCore: Sendable {
             window.reapplyBudget = Self.reapplyBudget
             window.frameWrite = .awaitingReadBack
             state.windows[id] = window
-            effects.append(.setFrame(id, target))
+            // Windows following the mouse (a resize the layout follows) must keep up with it.
+            effects.append(.setFrame(id, target, animated: !isPointerGestureActive))
         }
         return effects
     }

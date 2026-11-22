@@ -169,7 +169,7 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         let parked = Fixture.window(1, frame: Rect(origin: origin, size: restore.size))
         let record = HiddenWindowRecord(
             windowID: 1, pid: 100, bundleID: nil, parkedOrigin: origin, restoreFrame: restore)
-        #expect(core.recover(from: [record], current: [parked]) == [.setFrame(1, restore)])
+        #expect(core.recover(from: [record], current: [parked]) == [.setFrame(1, restore, animated: false)])
         let effects = core.handle(.appLaunched(AppInfo(pid: 100, bundleID: nil, name: nil), windows: [parked]))
         #expect(effects.setFrames == [1: Fixture.visible])
         #expect(effects.setPositions.isEmpty)
@@ -189,7 +189,11 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         let bigVisible = Rect(x: 0, y: 25, width: 2880, height: 1775)
         let big = Monitor(id: MonitorID(rawValue: 2), frame: bigFrame, visibleFrame: bigVisible, isMain: true)
         let effects = core.handle(.monitorsChanged([big]))
-        #expect(effects.setPositions == [3: Fixture.parkedOrigin(width: 400, in: bigVisible)])
+        // Window 3's slot grew with the monitor: it is resized where it is parked, at once.
+        #expect(effects.setPositions.isEmpty)
+        #expect(
+            effects.setParkedFrames
+                == [3: Rect(origin: Fixture.parkedOriginRight(in: bigVisible), size: bigVisible.size)])
         #expect(effects.setFrames[1] == bigVisible)
         #expect(isClose(effects.setFrames[2], Rect(x: 288, y: 180, width: 864, height: 540)))
     }
@@ -272,7 +276,7 @@ private func twoWindowCore(rules: [Rule] = []) -> WMCore {
         _ = core.settle(core.handle(.windowCreated(Fixture.window(1))))
         let firstDrag = Rect(x: 50, y: 75, width: 1440, height: 875)
         let laterDrag = Rect(x: 80, y: 105, width: 1440, height: 875)
-        #expect(core.handle(.windowFrameChanged(1, firstDrag)) == [.setFrame(1, Fixture.visible)])
+        #expect(core.handle(.windowFrameChanged(1, firstDrag)) == [.setFrame(1, Fixture.visible, animated: false)])
         // The drag goes on before the re-applied write's read-back arrives.
         #expect(core.handle(.windowFrameChanged(1, laterDrag)).isEmpty)
         #expect(core.handle(.frameApplied(1, requested: Fixture.visible, actual: Fixture.visible)).isEmpty)

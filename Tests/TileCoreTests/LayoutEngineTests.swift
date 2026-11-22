@@ -157,23 +157,30 @@ private func monitor(_ id: UInt32, x: Double, main: Bool = false) -> Monitor {
         #expect(left == Point(x: visible.minX - frame.width + 1, y: visible.maxY - 1))
     }
 
-    @Test func parkSideLeftWhenAlone() {
+    private static let ws1 = WorkspaceIndex(1)!
+    private static let ws3 = WorkspaceIndex(3)!
+    private static let ws5 = WorkspaceIndex(5)!
+
+    @Test func parkSideFollowsWorkspaceOrderWhenAlone() {
         let m = monitor(1, x: 0, main: true)
-        #expect(LayoutEngine.parkSide(for: m, among: [m]) == .left)
+        #expect(LayoutEngine.parkSide(for: Self.ws1, active: Self.ws3, on: m, among: [m]) == .left)
+        #expect(LayoutEngine.parkSide(for: Self.ws5, active: Self.ws3, on: m, among: [m]) == .right)
     }
 
-    @Test func parkSideLeftWhenOnlyRightOccupied() {
+    @Test func parkSideAvoidsASideSharedWithAMonitor() {
         let m = monitor(1, x: 0, main: true)
-        #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: 1440)]) == .left)
+        let leftShared = [m, monitor(2, x: -1440)]
+        #expect(LayoutEngine.parkSide(for: Self.ws1, active: Self.ws3, on: m, among: leftShared) == .right)
+        #expect(LayoutEngine.parkSide(for: Self.ws5, active: Self.ws3, on: m, among: leftShared) == .right)
+        let rightShared = [m, monitor(2, x: 1440)]
+        #expect(LayoutEngine.parkSide(for: Self.ws1, active: Self.ws3, on: m, among: rightShared) == .left)
+        #expect(LayoutEngine.parkSide(for: Self.ws5, active: Self.ws3, on: m, among: rightShared) == .left)
     }
 
-    @Test func parkSideRightWhenMonitorOnLeft() {
+    @Test func parkSideKeepsItsSideWhenBothAreShared() {
         let m = monitor(1, x: 0, main: true)
-        #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: -1440)]) == .right)
-    }
-
-    @Test func parkSideLeftWhenBothOccupied() {
-        let m = monitor(1, x: 0, main: true)
-        #expect(LayoutEngine.parkSide(for: m, among: [m, monitor(2, x: 1440), monitor(3, x: -1440)]) == .left)
+        let both = [m, monitor(2, x: 1440), monitor(3, x: -1440)]
+        #expect(LayoutEngine.parkSide(for: Self.ws1, active: Self.ws3, on: m, among: both) == .left)
+        #expect(LayoutEngine.parkSide(for: Self.ws5, active: Self.ws3, on: m, among: both) == .right)
     }
 }

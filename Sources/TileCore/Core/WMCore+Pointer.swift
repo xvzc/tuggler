@@ -33,6 +33,12 @@ struct WindowMove: Sendable {
 }
 
 extension WMCore {
+    /// Whether the mouse is moving or resizing windows: the button is held, or a modifier move or title-bar
+    /// drag is in progress. Windows then follow the pointer and must not lag behind it.
+    var isPointerGestureActive: Bool {
+        pointer.isPressed || pointer.move != nil || pointer.titleDragging != nil
+    }
+
     /// Windows a modifier drag may move: those on screen on the active workspace, except WM-fullscreen ones.
     public var draggableWindows: Set<WindowID> {
         Set(state.windows.keys.filter { movableWindow($0) != nil })
@@ -194,7 +200,7 @@ extension WMCore {
         let frame = move.frame(at: point)
         state.windows[move.window]?.lastRequested = frame
         state.windows[move.window]?.frameWrite = .awaitingReadBack
-        return effects + [.setFrame(move.window, frame)]
+        return effects + [.setFrame(move.window, frame, animated: false)]
     }
 
     /// Ends the move: a tiled window snaps into its (possibly new) slot, a floating one keeps the frame it was

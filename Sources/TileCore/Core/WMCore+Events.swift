@@ -258,7 +258,7 @@ extension WMCore {
         } else if let target = window.lastRequested, window.reapplyBudget > 0 {
             window.reapplyBudget -= 1
             window.frameWrite = .awaitingReadBack
-            effects.append(.setFrame(id, target))
+            effects.append(.setFrame(id, target, animated: false))
         }
         state.windows[id] = window
         return effects
@@ -277,6 +277,8 @@ extension WMCore {
             {
                 state.windows[id]?.frameWrite = .settled
             }
+            // A park that may not have happened is not followed by the resize meant for off screen.
+            if case .parked = window.visibility { state.windows[id]?.resizeOnArrival = false }
             return [.log(level: .warning, "frame write failed for window \(id) (\(window.info.bundleID ?? "?"))")]
         }
         switch window.visibility {

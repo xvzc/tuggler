@@ -167,8 +167,9 @@ import TileCore
 
     // MARK: - Effects
 
+
     /// While paused only bookkeeping effects run (persisting and logging); nothing writes to windows or the
-    /// overlay.
+    /// overlay. Writes the core marks `animated` ease into place when `[animation]` is enabled.
     private func apply(_ effects: [Effect]) {
         var ops: [WindowOp] = []
         var focusesSelf = false
@@ -181,10 +182,20 @@ import TileCore
                 hiddenStore.save(coreHidden + pendingRecovery)
             case .log(let level, let message):
                 logger(level, message)
-            case .setFrame(let id, let rect):
-                if !isPaused { ops.append(.setFrame(id, rect)) }
-            case .setPosition(let id, let point):
-                if !isPaused { ops.append(.setPosition(id, point)) }
+            case .setFrame(let id, let rect, let animated):
+                if !isPaused {
+                    ops.append(
+                        animated && config.animation.enabled
+                            ? .animateFrame(id, rect, duration: config.animation.duration) : .setFrame(id, rect))
+                }
+            case .setPosition(let id, let point, let animated):
+                if !isPaused {
+                    ops.append(
+                        animated && config.animation.enabled
+                            ? .animatePosition(id, point, duration: config.animation.duration) : .setPosition(id, point))
+                }
+            case .setParkedFrame(let id, let rect, let through):
+                if !isPaused { ops.append(.setFrameThrough(id, rect, through: through)) }
             case .focus(let id):
                 if !isPaused { ops.append(.focus(id)) }
             case .close(let id):
@@ -206,7 +217,7 @@ import TileCore
 
     private func restoreParkedWindows() {
         let ops: [WindowOp] = core.restoreAllEffects().compactMap { effect in
-            if case .setFrame(let id, let rect) = effect { .setFrame(id, rect) } else { nil }
+            if case .setFrame(let id, let rect, _) = effect { .setFrame(id, rect) } else { nil }
         }
         if !ops.isEmpty { windowSystem.performSync(ops, deadline: Self.restoreDeadline) }
     }

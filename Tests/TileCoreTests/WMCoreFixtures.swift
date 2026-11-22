@@ -5,9 +5,15 @@
 enum Fixture {
     static let frame = Rect(x: 0, y: 0, width: 1440, height: 900)
     static let visible = Rect(x: 0, y: 25, width: 1440, height: 875)
-    /// Where a window of `width` is parked on a lone monitor: the bottom-left corner, 1pt revealed.
+    /// Where a window of `width` from a workspace before the active one is parked on a lone monitor: the
+    /// bottom-left corner, 1pt revealed.
     static func parkedOrigin(width: Double, in visible: Rect = visible) -> Point {
         Point(x: visible.minX - width + 1, y: visible.maxY - 1)
+    }
+    /// Where a window from a workspace after the active one is parked on a lone monitor: the bottom-right
+    /// corner, 1pt revealed.
+    static func parkedOriginRight(in visible: Rect = visible) -> Point {
+        Point(x: visible.maxX - 1, y: visible.maxY - 1)
     }
     static let main = Monitor(id: MonitorID(rawValue: 1), frame: frame, visibleFrame: visible, isMain: true)
 
@@ -63,13 +69,19 @@ enum Fixture {
 extension [Effect] {
     var setFrames: [WindowID: Rect] {
         var result: [WindowID: Rect] = [:]
-        for case .setFrame(let id, let rect) in self { result[id] = rect }
+        for case .setFrame(let id, let rect, _) in self { result[id] = rect }
         return result
     }
 
     var setPositions: [WindowID: Point] {
         var result: [WindowID: Point] = [:]
-        for case .setPosition(let id, let point) in self { result[id] = point }
+        for case .setPosition(let id, let point, _) in self { result[id] = point }
+        return result
+    }
+
+    var setParkedFrames: [WindowID: Rect] {
+        var result: [WindowID: Rect] = [:]
+        for case .setParkedFrame(let id, let rect, _) in self { result[id] = rect }
         return result
     }
 
@@ -98,10 +110,12 @@ extension WMCore {
         var result: [Effect] = []
         for effect in effects {
             switch effect {
-            case .setFrame(let id, let rect):
+            case .setFrame(let id, let rect, _):
                 result += handle(.frameApplied(id, requested: rect, actual: rect))
-            case .setPosition(let id, let point):
-                let size = state.windows[id]?.lastObserved.size ?? Size(width: 0, height: 0)
+            case .setParkedFrame(let id, let rect, _):
+                result += handle(.frameApplied(id, requested: rect, actual: rect))
+            case .setPosition(let id, let point, _):
+                let size = state.windows[id]?.parkedSize ?? Size(width: 0, height: 0)
                 let rect = Rect(origin: point, size: size)
                 result += handle(.frameApplied(id, requested: rect, actual: rect))
             default:

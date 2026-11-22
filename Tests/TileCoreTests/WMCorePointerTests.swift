@@ -42,13 +42,13 @@ import Testing
         #expect(core.handle(.releaseSettled).isEmpty)
         // Once settled, a change is snapped back to the adopted slot.
         let later = core.handle(.windowFrameChanged(1, Rect(x: 0, y: 25, width: 1100, height: 875)))
-        #expect(later == [.setFrame(1, Rect(x: 0, y: 25, width: 1000, height: 875))])
+        #expect(later == [.setFrame(1, Rect(x: 0, y: 25, width: 1000, height: 875), animated: false)])
     }
 
     @Test func resizeWithoutAPressIsSnappedBack() {
         var core = twoWindows()
         let effects = core.handle(.windowFrameChanged(1, Rect(x: 0, y: 25, width: 936, height: 875)))
-        #expect(effects == [.setFrame(1, Fixture.left)])
+        #expect(effects == [.setFrame(1, Fixture.left, animated: false)])
         #expect(rootRatio(core) == 0.5)
     }
 
@@ -83,7 +83,7 @@ import Testing
         var core = twoWindows()
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         _ = core.handle(.windowFrameChanged(1, Rect(x: 60, y: 200, width: 720, height: 875)))
-        #expect(core.handle(.buttonReleased(at: Point(x: 160, y: 215))) == [.setFrame(1, Fixture.left)])
+        #expect(core.handle(.buttonReleased(at: Point(x: 160, y: 215))) == [.setFrame(1, Fixture.left, animated: false)])
         #expect(rootRatio(core) == 0.5)
     }
 
@@ -92,7 +92,7 @@ import Testing
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         _ = core.handle(.windowFrameChanged(1, Rect(x: 60, y: 0, width: 720, height: 875)))
         // Released in the menu bar.
-        #expect(core.handle(.buttonReleased(at: Point(x: 160, y: 10))) == [.setFrame(1, Fixture.left)])
+        #expect(core.handle(.buttonReleased(at: Point(x: 160, y: 10))) == [.setFrame(1, Fixture.left, animated: false)])
     }
 
     @Test func titleDragBackHomeNeedsNoWrite() {
@@ -109,7 +109,7 @@ import Testing
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         _ = core.handle(.windowFrameChanged(1, Rect(x: 300, y: 40, width: 720, height: 875)))
         // The other window moves into the vacated slot at once; the dragged one is never written.
-        #expect(core.handle(.buttonDragged(to: Point(x: 900, y: 75))) == [.setFrame(2, Fixture.left)])
+        #expect(core.handle(.buttonDragged(to: Point(x: 900, y: 75))) == [.setFrame(2, Fixture.left, animated: false)])
         #expect(core.state.workspaces[Fixture.ws1]?.tree.leaves == [2, 1])
         // Staying inside the new slot does not swap back.
         #expect(core.handle(.buttonDragged(to: Point(x: 950, y: 90))).isEmpty)
@@ -121,7 +121,7 @@ import Testing
         // The pointer is already over window 2 when the first frame report starts the drag.
         #expect(core.handle(.buttonDragged(to: Point(x: 900, y: 75))).isEmpty)
         let effects = core.handle(.windowFrameChanged(1, Rect(x: 800, y: 60, width: 720, height: 875)))
-        #expect(effects == [.setFrame(2, Fixture.left)])
+        #expect(effects == [.setFrame(2, Fixture.left, animated: false)])
     }
 
     @Test func titleDragSwapsAgainOnEveryCrossing() {
@@ -157,7 +157,7 @@ import Testing
 
     @Test func titleDragIsWrittenItsNewSlotImmediatelyOnRelease() {
         var core = titleDraggedIntoRightSlot()
-        #expect(core.handle(.buttonReleased(at: Point(x: 910, y: 75))) == [.setFrame(1, Fixture.right)])
+        #expect(core.handle(.buttonReleased(at: Point(x: 910, y: 75))) == [.setFrame(1, Fixture.right, animated: false)])
         #expect(core.handle(.releaseSettled).isEmpty)
     }
 
@@ -175,7 +175,7 @@ import Testing
         #expect(core.handle(.windowFrameChanged(1, Fixture.right)).isEmpty)
         #expect(core.handle(.releaseSettled).isEmpty)
         // Afterwards a move is snapped back as usual.
-        #expect(core.handle(.windowFrameChanged(1, dropped)) == [.setFrame(1, Fixture.right)])
+        #expect(core.handle(.windowFrameChanged(1, dropped)) == [.setFrame(1, Fixture.right, animated: false)])
     }
 
     @Test func trailingReportAfterTheReadBackCausesNoSecondWrite() {
@@ -193,7 +193,7 @@ import Testing
         let moved = Rect(x: 815, y: 62, width: 720, height: 875)
         #expect(core.handle(.windowFrameChanged(1, moved)).isEmpty)
         let settled = core.handle(.releaseSettled)
-        #expect(settled == [.setFrame(1, Fixture.right)])
+        #expect(settled == [.setFrame(1, Fixture.right, animated: false)])
         #expect(core.settle(settled).isEmpty)
         #expect(core.handle(.windowFrameChanged(1, Fixture.right)).isEmpty)
     }
@@ -222,14 +222,14 @@ import Testing
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         #expect(core.handle(.windowFrameChanged(1, Rect(x: 300, y: 60, width: 1440, height: 875))).isEmpty)
         #expect(core.handle(.buttonDragged(to: Point(x: 900, y: 75))).isEmpty)
-        #expect(core.handle(.buttonReleased(at: Point(x: 900, y: 75))) == [.setFrame(1, Fixture.visible)])
+        #expect(core.handle(.buttonReleased(at: Point(x: 900, y: 75))) == [.setFrame(1, Fixture.visible, animated: false)])
         #expect(core.state.workspaces[Fixture.ws1]?.tree.leaves == [1, 2])
     }
 
     @Test func moveWithoutAPressIsSnappedBack() {
         var core = twoWindows()
         let effects = core.handle(.windowFrameChanged(1, Rect(x: 30, y: 60, width: 720, height: 875)))
-        #expect(effects == [.setFrame(1, Fixture.left)])
+        #expect(effects == [.setFrame(1, Fixture.left, animated: false)])
     }
 
     @Test func otherWindowsMovingDuringAPressAreSnappedBack() {
@@ -237,7 +237,7 @@ import Testing
         // The press went down on window 1; window 2 moving itself meanwhile is not the user's drag.
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         let effects = core.handle(.windowFrameChanged(2, Rect(x: 750, y: 60, width: 720, height: 875)))
-        #expect(effects == [.setFrame(2, Fixture.right)])
+        #expect(effects == [.setFrame(2, Fixture.right, animated: false)])
         #expect(core.pointer.titleDragging == nil)
     }
 
@@ -274,7 +274,7 @@ import Testing
         var core = twoWindows()
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         _ = core.handle(.windowFrameChanged(1, Rect(x: 800, y: 60, width: 720, height: 875)))
-        #expect(core.handle(.cancelled) == [.setFrame(1, Fixture.left)])
+        #expect(core.handle(.cancelled) == [.setFrame(1, Fixture.left, animated: false)])
     }
 
     @Test func reportsDuringOwnWriteNeverChangeRatios() {
@@ -338,7 +338,7 @@ import Testing
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         _ = core.settle(core.handle(.windowFrameChanged(1, Rect(x: 0, y: 25, width: 936, height: 875))))
         let other = core.handle(.windowFrameChanged(2, Rect(x: 1000, y: 25, width: 440, height: 875)))
-        #expect(other == [.setFrame(2, Rect(x: 936, y: 25, width: 504, height: 875))])
+        #expect(other == [.setFrame(2, Rect(x: 936, y: 25, width: 504, height: 875), animated: false)])
         #expect(rootRatio(core) == 0.65)
     }
 
@@ -349,7 +349,7 @@ import Testing
         #expect(core.handle(.moveBegan(1, at: Point(x: 100, y: 100))) == [.focus(1)])
         #expect(core.state.focused == 1)
         let effects = core.handle(.moveDragged(to: Point(x: 150, y: 130)))
-        #expect(effects == [.setFrame(1, Rect(x: 50, y: 55, width: 720, height: 438))])
+        #expect(effects == [.setFrame(1, Rect(x: 50, y: 55, width: 720, height: 438), animated: false)])
         // The window's own reports, even with another size, neither snap it back nor resize the layout.
         _ = core.handle(.buttonPressed(at: Self.titleOfLeft))
         #expect(core.handle(.windowFrameChanged(1, Rect(x: 52, y: 57, width: 700, height: 400))).isEmpty)
@@ -383,7 +383,7 @@ import Testing
         _ = core.handle(.windowCreated(Fixture.window(1, traits: Fixture.dialog)))
         _ = core.handle(.moveBegan(1, at: Point(x: 150, y: 150)))
         let moved = core.handle(.moveDragged(to: Point(x: 250, y: 200)))
-        #expect(moved == [.setFrame(1, Rect(x: 200, y: 150, width: 400, height: 300))])
+        #expect(moved == [.setFrame(1, Rect(x: 200, y: 150, width: 400, height: 300), animated: false)])
         let dropped = Rect(x: 250, y: 210, width: 400, height: 300)
         let released = core.handle(.moveEnded(at: Point(x: 300, y: 260)))
         #expect(released.setFrames == [1: dropped])
