@@ -112,7 +112,7 @@ final class AppConnection: @unchecked Sendable {
         submit { [self] in
             for op in ops {
                 switch op {
-                case .setFrame(let id, _), .animateFrame(let id, _, _), .setPosition(let id, _), .animatePosition(let id, _, _),
+                case .setFrame(let id, _), .animateFrame(let id, _, _, _), .setPosition(let id, _), .animatePosition(let id, _, _, _),
                     .setFrameThrough(let id, _, _):
                     pendingFrameOps[id] = op
                 case .focus(let id): pendingFocus = id
@@ -371,11 +371,13 @@ final class AppConnection: @unchecked Sendable {
         // Any newer write for the window supersedes its animation.
         if case .focus = op {} else if case .close = op {} else { animations[op.windowID] = nil }
         switch op {
-        case .animateFrame(let id, let rect, let duration):
-            animate(id, element, to: rect, duration: duration, reportFrame: reportFrame)
-        case .animatePosition(let id, let point, let duration):
+        case .animateFrame(let id, let rect, let duration, let path):
+            animate(id, element, to: rect, duration: duration, path: path, reportFrame: reportFrame)
+        case .animatePosition(let id, let point, let duration, let path):
             guard let size = element.size else { return execute(.setPosition(id, point), reportFrame: reportFrame) }
-            animate(id, element, to: Rect(origin: point, size: size), duration: duration, reportFrame: reportFrame)
+            animate(
+                id, element, to: Rect(origin: point, size: size), duration: duration, path: path,
+                reportFrame: reportFrame)
         case .setFrame(let id, let rect):
             let actual = writeFrame(rect, to: element)
             if reportFrame { send(.frameApplied(id, requested: rect, actual: actual)) }
@@ -444,14 +446,18 @@ final class AppConnection: @unchecked Sendable {
 
     /// Starts easing the window to `rect`. Only queued writes animate; immediate ones (pause, shutdown) and
     /// windows already there jump.
-    private func animate(_ id: WindowID, _ element: AXUIElement, to rect: Rect, duration: Double, reportFrame: Bool) {
+    private func animate(
+        _ id: WindowID, _ element: AXUIElement, to rect: Rect, duration: Double, path: AnimationPath,
+        reportFrame: Bool
+    ) {
         guard reportFrame, let from = element.frame, !from.isApproximatelyEqual(to: rect, tolerance: 0.5) else {
             let actual = writeFrame(rect, to: element)
             if reportFrame { send(.frameApplied(id, requested: rect, actual: actual)) }
             return
         }
         cancelFrameChange(id)
-        animations[id] = FrameAnimation(from: from, to: rect, start: CFAbsoluteTimeGetCurrent(), duration: duration)
+        animations[id] = FrameAnimation(
+            from: from, to: rect, start: CFAbsoluteTimeGetCurrent(), duration: duration, path: path)
         startAnimationTimer()
     }
 
@@ -486,7 +492,13 @@ final class AppConnection: @unchecked Sendable {
                     let actual = writeFrame(animation.to, to: element)
                     send(.frameApplied(id, requested: animation.to, actual: actual))
                 } else {
-                    writeStep(Easing.interpolate(animation.from, animation.to, Easing.expoOut(t)), animation, element)
+                    let progress = Easing.expoOut(t)
+                    let rect =
+                        switch animation.path {
+                        case .straight: Easing.interpolate(animation.from, animation.to, progress)
+                        case .orbit: Easing.orbit(animation.from, animation.to, progress)
+                        }
+                    writeStep(rect, animation, element)
                 }
             }
         }
@@ -570,4 +582,5 @@ private struct FrameAnimation {
     var to: Rect
     var start: CFAbsoluteTime
     var duration: Double
+    var path: AnimationPath
 }

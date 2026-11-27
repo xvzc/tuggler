@@ -414,7 +414,7 @@ private func animatedHarness(enabled: Bool) -> Harness {
 
 private func isAnimated(_ op: WindowOp) -> Bool {
     switch op {
-    case .animateFrame(_, _, let duration), .animatePosition(_, _, let duration): duration == 0.2
+    case .animateFrame(_, _, let duration, _), .animatePosition(_, _, let duration, _): duration == 0.2
     default: false
     }
 }
@@ -496,5 +496,26 @@ private func moves(_ harness: Harness) -> [WindowOp] { harness.windowSystem.allP
     harness.controller.perform(.workspace(Harness.ws3))
     let ops = harness.windowSystem.allPerformedOps
     #expect(ops.contains { if case .setPosition(1, _) = $0 { true } else { false } })
-    #expect(!ops.contains { if case .animatePosition(1, _, _) = $0 { true } else { false } })
+    #expect(!ops.contains { if case .animatePosition(1, _, _, _) = $0 { true } else { false } })
+}
+
+@MainActor
+@Test func parkingOrbitsIntoTheCornerAndBackOut() {
+    let harness = animatedHarness(enabled: true)
+    harness.controller.perform(.sendToWorkspace(Harness.ws2))
+    #expect(moves(harness).contains { if case .animatePosition(1, _, _, .orbit) = $0 { true } else { false } })
+    // The windows left on workspace 1 retile in straight lines.
+    #expect(!moves(harness).contains { if case .animateFrame(_, _, _, let path) = $0 { path != .straight } else { false } })
+    harness.windowSystem.clearRecording()
+
+    harness.controller.perform(.workspace(Harness.ws2))
+    #expect(moves(harness).contains { if case .animateFrame(1, _, _, .orbit) = $0 { true } else { false } })
+    harness.windowSystem.clearRecording()
+
+    // Back in place, window 1 moves straight again.
+    harness.controller.perform(.workspace(Harness.ws1))
+    harness.controller.perform(.workspace(Harness.ws2))
+    harness.windowSystem.clearRecording()
+    harness.controller.perform(.swap(.east))
+    #expect(!moves(harness).contains { if case .animateFrame(_, _, _, let path) = $0 { path != .straight } else { false } })
 }

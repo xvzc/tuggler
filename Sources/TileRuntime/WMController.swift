@@ -31,6 +31,8 @@ import TileCore
     private var pendingRecovery: [HiddenWindowRecord] = []
     /// The parked set the core last asked to persist.
     private var coreHidden: [HiddenWindowRecord] = []
+    /// Windows moved into a parking corner, so the move that brings each back takes the parking orbit too.
+    private var parkedByPosition: Set<WindowID> = []
 
     public private(set) var lastConfigError: ConfigErrorList? {
         didSet { notifyStatusIfChanged() }
@@ -185,16 +187,24 @@ import TileCore
             case .log(let level, let message):
                 logger(level, message)
             case .setFrame(let id, let rect, let animated):
+                // Only position moves park a window, so a frame write is the one that brings it back.
+                let returnsFromCorner = parkedByPosition.remove(id) != nil
                 if !isPaused {
                     ops.append(
                         animated && config.animation.enabled
-                            ? .animateFrame(id, rect, duration: config.animation.duration) : .setFrame(id, rect))
+                            ? .animateFrame(
+                                id, rect, duration: config.animation.duration,
+                                path: returnsFromCorner ? .orbit : .straight)
+                            : .setFrame(id, rect))
                 }
             case .setPosition(let id, let point, let animated):
+                parkedByPosition.insert(id)
                 if !isPaused {
                     ops.append(
                         animated && config.animation.enabled
-                            ? .animatePosition(id, point, duration: config.animation.duration) : .setPosition(id, point))
+                            ? .animatePosition(
+                                id, point, duration: config.animation.duration, path: .orbit)
+                            : .setPosition(id, point))
                 }
             case .setParkedFrame(let id, let rect, let through):
                 if !isPaused { ops.append(.setFrameThrough(id, rect, through: through)) }

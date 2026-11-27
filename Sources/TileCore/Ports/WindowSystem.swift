@@ -16,13 +16,13 @@ public enum WindowOp: Equatable, Sendable {
     case setFrame(WindowID, Rect)
     /// Moves the window to the rect over `duration` seconds with `Easing.expoOut`, reporting `.frameApplied`
     /// once, on arrival.
-    case animateFrame(WindowID, Rect, duration: Double)
+    case animateFrame(WindowID, Rect, duration: Double, path: AnimationPath = .straight)
     case setPosition(WindowID, Point)
     /// Moves the window to `through`, resizes it there and moves it to the rect's origin, reporting
     /// `.frameApplied` for the rect once.
     case setFrameThrough(WindowID, Rect, through: Point)
     /// Like `animateFrame`, keeping the window's size.
-    case animatePosition(WindowID, Point, duration: Double)
+    case animatePosition(WindowID, Point, duration: Double, path: AnimationPath = .straight)
     case focus(WindowID)
     case close(WindowID)
 }
