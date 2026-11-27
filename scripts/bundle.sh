@@ -41,8 +41,10 @@ BIN_DIR="$(swift build -c release --product tuggler --show-bin-path)"
 
 APP="dist/tuggler.app"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/tuggler" "$APP/Contents/MacOS/tuggler"
+# Rendered from assets/icon/tuggler.icon by scripts/make-icon.sh.
+cp assets/icon/tuggler.icns "$APP/Contents/Resources/AppIcon.icns"
 
 sed \
   -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" \
