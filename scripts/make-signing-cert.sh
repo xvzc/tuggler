@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # Create a self-signed code-signing identity in the login keychain so that every rebuild of
-# tile.app keeps the same designated requirement (and therefore the same TCC grants).
+# tuggler.app keeps the same designated requirement (and therefore the same TCC grants).
 #
 # Run this yourself: it modifies your login keychain and asks for your password once
 # (to trust the certificate for code signing). It is idempotent.
 #
 # GUI alternative: Keychain Access -> Certificate Assistant -> Create a Certificate...
-#   Name: tile-dev, Identity Type: "Self-Signed Root", Certificate Type: "Code Signing".
+#   Name: tuggler-dev, Identity Type: "Self-Signed Root", Certificate Type: "Code Signing".
 #
-# Remove later with: security delete-identity -c tile-dev
+# Remove later with: security delete-identity -c tuggler-dev
 set -euo pipefail
 
-NAME="${TILE_SIGN_IDENTITY:-tile-dev}"
+NAME="${TUGGLER_SIGN_IDENTITY:-tuggler-dev}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if [[ "$NAME" == "-" ]]; then
-  echo "error: TILE_SIGN_IDENTITY must be a real identity name, not '-' (ad-hoc)." >&2
+  echo "error: TUGGLER_SIGN_IDENTITY must be a real identity name, not '-' (ad-hoc)." >&2
   exit 1
 fi
 
@@ -66,10 +66,10 @@ EOF
 
 PW="$(/usr/bin/openssl rand -hex 16)"
 PW="$PW" /usr/bin/openssl pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
-  -name "$NAME" -passout env:PW -out "$WORK/tile.p12"
+  -name "$NAME" -passout env:PW -out "$WORK/tuggler.p12"
 
 # The passphrase is visible in the process list for the duration of this call only.
-/usr/bin/security import "$WORK/tile.p12" -k "$KEYCHAIN" -P "$PW" -T /usr/bin/codesign
+/usr/bin/security import "$WORK/tuggler.p12" -k "$KEYCHAIN" -P "$PW" -T /usr/bin/codesign
 
 # The temp directory (with the private key) is removed by the EXIT trap.
 trust_and_verify

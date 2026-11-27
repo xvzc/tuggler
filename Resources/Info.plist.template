@@ -5,9 +5,9 @@
     <key>CFBundleIdentifier</key>
     <string>@BUNDLE_ID@</string>
     <key>CFBundleName</key>
-    <string>tile</string>
+    <string>tuggler</string>
     <key>CFBundleExecutable</key>
-    <string>tile</string>
+    <string>tuggler</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

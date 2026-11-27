@@ -2,32 +2,32 @@
 import PackageDescription
 
 let package = Package(
-    name: "tile",
+    name: "tuggler",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "tile", targets: ["tile"]),
+        .executable(name: "tuggler", targets: ["tuggler"]),
     ],
     dependencies: [
         .package(url: "https://github.com/dduan/TOMLDecoder", .upToNextMinor(from: "0.4.5")),
     ],
     targets: [
-        .target(name: "TileCore"),
+        .target(name: "TugglerCore"),
         .target(
-            name: "TileConfig",
+            name: "TugglerConfig",
             dependencies: [
-                "TileCore",
+                "TugglerCore",
                 .product(name: "TOMLDecoder", package: "TOMLDecoder"),
             ]
         ),
-        .target(name: "TileRuntime", dependencies: ["TileCore", "TileConfig"]),
-        .target(name: "TilePlatform", dependencies: ["TileCore"]),
+        .target(name: "TugglerRuntime", dependencies: ["TugglerCore", "TugglerConfig"]),
+        .target(name: "TugglerPlatform", dependencies: ["TugglerCore"]),
         .executableTarget(
-            name: "tile",
-            dependencies: ["TilePlatform", "TileRuntime", "TileConfig", "TileCore"]
+            name: "tuggler",
+            dependencies: ["TugglerPlatform", "TugglerRuntime", "TugglerConfig", "TugglerCore"]
         ),
-        .testTarget(name: "TileCoreTests", dependencies: ["TileCore"]),
-        .testTarget(name: "TileConfigTests", dependencies: ["TileConfig", "TileCore"]),
-        .testTarget(name: "TileRuntimeTests", dependencies: ["TileRuntime", "TileConfig", "TileCore"]),
+        .testTarget(name: "TugglerCoreTests", dependencies: ["TugglerCore"]),
+        .testTarget(name: "TugglerConfigTests", dependencies: ["TugglerConfig", "TugglerCore"]),
+        .testTarget(name: "TugglerRuntimeTests", dependencies: ["TugglerRuntime", "TugglerConfig", "TugglerCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
-# Build tile and assemble a signed dist/tile.app.
+# Build tuggler and assemble a signed dist/tuggler.app.
 #
 # Usage: scripts/bundle.sh [--install]
-#   --install   also copy the bundle to ~/Applications/tile.app
+#   --install   also copy the bundle to ~/Applications/tuggler.app
 #
 # Environment:
-#   TILE_BUNDLE_ID       bundle identifier (default io.github.xvzc.tile)
-#   TILE_SIGN_IDENTITY   keychain code-signing identity (default tile-dev; create it with
-#                        scripts/make-signing-cert.sh). Ad-hoc signing ('-') is refused because
-#                        it changes the designated requirement on every build and resets TCC grants.
+#   TUGGLER_BUNDLE_ID       bundle identifier (default io.github.xvzc.tuggler.dev, so a local build
+#                           keeps its own TCC grants apart from a release's io.github.xvzc.tuggler)
+#   TUGGLER_SIGN_IDENTITY   keychain code-signing identity (default tuggler-dev; create it with
+#                           scripts/make-signing-cert.sh). Ad-hoc signing ('-') is refused because
+#                           it changes the designated requirement on every build and resets TCC grants.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-BUNDLE_ID="${TILE_BUNDLE_ID:-io.github.xvzc.tile}"
-IDENTITY="${TILE_SIGN_IDENTITY:-tile-dev}"
-VERSION="${TILE_VERSION:-0.1.0}"
-BUILD="${TILE_BUILD:-1}"
-COPYRIGHT="${TILE_COPYRIGHT:-Copyright (c) tile contributors}"
+BUNDLE_ID="${TUGGLER_BUNDLE_ID:-io.github.xvzc.tuggler.dev}"
+IDENTITY="${TUGGLER_SIGN_IDENTITY:-tuggler-dev}"
+VERSION="${TUGGLER_VERSION:-0.1.0}"
+BUILD="${TUGGLER_BUILD:-1}"
+COPYRIGHT="${TUGGLER_COPYRIGHT:-Copyright (c) tuggler contributors}"
 
 INSTALL=0
 case "${1:-}" in
@@ -35,13 +36,13 @@ if ! /usr/bin/security find-identity -v -p codesigning | grep -qF "\"$IDENTITY\"
   exit 1
 fi
 
-swift build -c release --product tile
-BIN_DIR="$(swift build -c release --product tile --show-bin-path)"
+swift build -c release --product tuggler
+BIN_DIR="$(swift build -c release --product tuggler --show-bin-path)"
 
-APP="dist/tile.app"
+APP="dist/tuggler.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp "$BIN_DIR/tile" "$APP/Contents/MacOS/tile"
+cp "$BIN_DIR/tuggler" "$APP/Contents/MacOS/tuggler"
 
 sed \
   -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" \
@@ -64,8 +65,8 @@ fi
 
 if [[ "$INSTALL" == 1 ]]; then
   mkdir -p "$HOME/Applications"
-  rm -rf "$HOME/Applications/tile.app"
-  cp -R "$APP" "$HOME/Applications/tile.app"
-  echo "Installed to $HOME/Applications/tile.app"
+  rm -rf "$HOME/Applications/tuggler.app"
+  cp -R "$APP" "$HOME/Applications/tuggler.app"
+  echo "Installed to $HOME/Applications/tuggler.app"
 fi
 echo "Built $APP ($BUNDLE_ID)"
