@@ -3,3 +3,4 @@ dist/
 .worktrees/
 .swiftpm/
 .claude/worktrees/
+.DS_Store
