@@ -84,19 +84,20 @@ final class MenuBarController {
         return NSSize(width: (widest + 10).rounded(.up), height: 16)
     }
 
-    /// Black text on a white rounded rectangle. Not a template image, so it keeps its colours on light and
-    /// dark menu bars alike.
+    /// A rounded rectangle with the text cut out of it. A template image, so the menu bar tints it to match its
+    /// own appearance: a light badge on a dark menu bar, a dark one on a light menu bar.
     private static func badge(_ text: String, size: NSSize) -> NSImage {
         let image = NSImage(size: size, flipped: false) { rect in
-            NSColor.white.setFill()
+            NSColor.black.setFill()
             NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
             let attributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: NSColor.black]
             let textSize = (text as NSString).size(withAttributes: attributes)
             let origin = NSPoint(x: rect.midX - textSize.width / 2, y: rect.midY - textSize.height / 2)
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
             (text as NSString).draw(at: origin, withAttributes: attributes)
             return true
         }
-        image.isTemplate = false
+        image.isTemplate = true
         return image
     }
 
