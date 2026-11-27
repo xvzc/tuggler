@@ -195,7 +195,7 @@ struct ConfigReader {
     // MARK: Keys
 
     private mutating func readKeys(_ root: TOMLTable) -> Keymap {
-        var bindings: [KeyCombo: Command] = [:]
+        var bindings: [KeyCombo: KeyBinding] = [:]
         var firstKeyForCombo: [KeyCombo: String] = [:]
         guard let table = subtable(root, "keys", path: "keys") else { return Keymap(bindings: [:]) }
 
@@ -209,14 +209,25 @@ struct ConfigReader {
                 fail(path, "invalid key combo: \(error.message)")
                 continue
             }
-            guard let value = string(table, key, path: path) else { continue }
+            if let value = try? table.string(forKey: key) {
+                fail(path, "expected a table: { command = \"\(value)\" }")
+                continue
+            }
+            guard let binding = subtable(table, key, path: path) else { continue }
+            rejectUnknownKeys(binding, allowed: ["command", "passthrough"], path: path)
+            guard binding.contains(key: "command") else {
+                fail("\(path).command", "missing")
+                continue
+            }
+            guard let value = string(binding, "command", path: "\(path).command") else { continue }
             let command: Command
             do {
                 command = try CommandParser.parse(value)
             } catch {
-                fail(path, "invalid command: \(error.message)")
+                fail("\(path).command", "invalid command: \(error.message)")
                 continue
             }
+            let passthrough = bool(binding, "passthrough", path: "\(path).passthrough") ?? false
             switch command {
             case .workspace(let index), .sendToWorkspace(let index, _):
                 requireDefined(index, path: path)
@@ -228,7 +239,7 @@ struct ConfigReader {
                 continue
             }
             firstKeyForCombo[combo] = key
-            bindings[combo] = command
+            bindings[combo] = KeyBinding(command: command, passthrough: passthrough)
         }
         return Keymap(bindings: bindings)
     }

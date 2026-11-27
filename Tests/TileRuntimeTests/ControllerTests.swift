@@ -23,19 +23,20 @@ private struct Harness {
     let border = FakeBorder()
     let shell = FakeShell()
     let store: FakeHiddenStore
+    let inputSource = FakeInputSource()
     let sink = FakeKeymapSink()
     let clickGuardSink = FakeClickGuardSink()
     let windowDragSink = FakeWindowDragSink()
     let controller: WMController
 
     static var config: TileConfig {
-        TileConfig(core: ConfigLoader.defaults.core, keymap: Keymap(bindings: [altA: .workspace(ws2)]))
+        TileConfig(core: ConfigLoader.defaults.core, keymap: Keymap(bindings: [altA: KeyBinding(command: .workspace(ws2))]))
     }
 
     init(records: [HiddenWindowRecord] = [], config: TileConfig = Harness.config) {
         store = FakeHiddenStore(records: records)
         controller = WMController(
-            windowSystem: windowSystem, overlay: overlay, border: border, shell: shell, hiddenStore: store, keymapSink: sink,
+            windowSystem: windowSystem, overlay: overlay, border: border, shell: shell, inputSource: inputSource, hiddenStore: store, keymapSink: sink,
             clickGuardSink: clickGuardSink, windowDragSink: windowDragSink,
             config: config, logger: { _, _ in })
     }
@@ -197,7 +198,7 @@ private struct Harness {
     #expect(harness.sink.updates.last?.keymap == Harness.config.keymap)
     #expect(statuses.last?.configError == "keys.alt-q: bad")
 
-    let newKeymap = Keymap(bindings: [KeyCombo(keyCode: 1, modifiers: .cmd): .balance])
+    let newKeymap = Keymap(bindings: [KeyCombo(keyCode: 1, modifiers: .cmd): KeyBinding(command: .balance)])
     harness.controller.applyConfig(.success(TileConfig(core: ConfigLoader.defaults.core, keymap: newKeymap)))
     #expect(harness.controller.lastConfigError == nil)
     #expect(harness.sink.updates.last?.keymap == newKeymap)
@@ -209,6 +210,13 @@ private struct Harness {
     let harness = Harness.withThreeWindows()
     harness.controller.perform(.exec("open -a Terminal"))
     #expect(harness.shell.commands == ["open -a Terminal"])
+}
+
+@MainActor
+@Test func selectInputSourceIsRoutedToTheSelector() {
+    let harness = Harness.withThreeWindows()
+    harness.controller.perform(.selectInputSource("com.apple.keylayout.ABC"))
+    #expect(harness.inputSource.selected == ["com.apple.keylayout.ABC"])
 }
 
 @MainActor

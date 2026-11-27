@@ -53,6 +53,11 @@ import TileCore
     func run(_ command: String) { commands.append(command) }
 }
 
+@MainActor final class FakeInputSource: InputSourceSelecting {
+    private(set) var selected: [String] = []
+    func select(_ id: String) { selected.append(id) }
+}
+
 @MainActor final class FakeHiddenStore: HiddenStateStoring {
     var records: [HiddenWindowRecord]
     private(set) var saves: [[HiddenWindowRecord]] = []

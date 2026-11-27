@@ -2,7 +2,7 @@
 
 # Workspaces 1, 2, ... in order, by the display name shown in the menu bar (at most 10; names are trimmed
 # and must be 1–16 characters). Without it, workspaces 1–10 all exist, named "1".."10". With it, only the
-# listed workspaces exist, and a key binding (workspace N, movetoworkspace N) or rule (workspace = N) that
+# listed workspaces exist, and a key binding (workspace-go-to N, window-move-to-workspace N) or rule (workspace = N) that
 # references an unlisted one is an error. Like any top-level key it must come before the first [table].
 workspaces = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "chat", "X"]
 
@@ -27,55 +27,62 @@ radius = 10                     # the window's corner radius in points (the ring
 enabled = false                 # then a slow finish. Moves that follow the mouse are never animated.
 duration = 250                  # milliseconds, > 0 and <= 1000
 
+# Each binding is a table. `command` is required; `passthrough = true` also delivers the key to the
+# focused app (default false: tile takes the key).
+# `input-source-select <id>` switches to an enabled keyboard input source: a layout is
+# com.apple.keylayout.<name> (e.g. com.apple.keylayout.ABC); an input mode is listed as "Input Mode" by
+# `defaults read com.apple.HIToolbox AppleEnabledInputSources` (e.g. com.apple.inputmethod.Korean.2SetKorean).
 [keys]
-"alt-h" = "movefocus west"
-"alt-j" = "movefocus south"
-"alt-k" = "movefocus north"
-"alt-l" = "movefocus east"
-"alt-cmd-h" = "swapwindow west"
-"alt-cmd-j" = "swapwindow south"
-"alt-cmd-k" = "swapwindow north"
-"alt-cmd-l" = "swapwindow east"
-"alt-a" = "preselect west"
-"alt-s" = "preselect south 0.3"
-"alt-w" = "preselect north"
-"alt-d" = "preselect east"
-"alt-ctrl-space" = "preselect cancel"
-"alt-ctrl-h" = "resizeactive west 0.05"
-"alt-ctrl-l" = "resizeactive east 0.05"
-"alt-ctrl-j" = "resizeactive south 0.05"
-"alt-ctrl-k" = "resizeactive north 0.05"
-"alt-r" = "rotate 90"
-"alt-shift-r" = "rotate 270"
-"alt-x" = "flip horizontal"
-"alt-y" = "flip vertical"
-"alt-b" = "balance"
-"alt-f" = "togglefloating"
-"alt-cmd-f" = "fullscreen"
-"alt-q" = "killactive"
-"alt-1" = "workspace 1"
-"alt-2" = "workspace 2"
-"alt-3" = "workspace 3"
-"alt-4" = "workspace 4"
-"alt-5" = "workspace 5"
-"alt-6" = "workspace 6"
-"alt-7" = "workspace 7"
-"alt-8" = "workspace 8"
-"alt-9" = "workspace 9"
-"alt-0" = "workspace 10"
-"alt-cmd-1" = "movetoworkspace 1"
-"alt-cmd-2" = "movetoworkspace 2"
-"alt-cmd-3" = "movetoworkspace 3"
-"alt-cmd-4" = "movetoworkspace 4"
-"alt-cmd-5" = "movetoworkspace 5"
-"alt-cmd-6" = "movetoworkspace 6"
-"alt-cmd-7" = "movetoworkspace 7"
-"alt-cmd-8" = "movetoworkspace 8"
-"alt-cmd-9" = "movetoworkspace 9"
-"alt-cmd-0" = "movetoworkspace 10"
-"alt-shift-c" = "reload"
-"alt-return" = "exec open -na Terminal"
-"ctrl-left"  = "workspace 1"    # example of overriding a system shortcut
+"alt-h" = { command = "window-focus west" }
+"alt-j" = { command = "window-focus south" }
+"alt-k" = { command = "window-focus north" }
+"alt-l" = { command = "window-focus east" }
+"alt-cmd-h" = { command = "window-swap west" }
+"alt-cmd-j" = { command = "window-swap south" }
+"alt-cmd-k" = { command = "window-swap north" }
+"alt-cmd-l" = { command = "window-swap east" }
+"alt-a" = { command = "window-preselect west" }
+"alt-s" = { command = "window-preselect south 0.3" }
+"alt-w" = { command = "window-preselect north" }
+"alt-d" = { command = "window-preselect east" }
+"alt-ctrl-space" = { command = "window-preselect-cancel" }
+"alt-ctrl-h" = { command = "window-resize west 0.05" }
+"alt-ctrl-l" = { command = "window-resize east 0.05" }
+"alt-ctrl-j" = { command = "window-resize south 0.05" }
+"alt-ctrl-k" = { command = "window-resize north 0.05" }
+"alt-r" = { command = "layout-rotate 90" }
+"alt-shift-r" = { command = "layout-rotate 270" }
+"alt-x" = { command = "layout-flip horizontal" }
+"alt-y" = { command = "layout-flip vertical" }
+"alt-b" = { command = "layout-balance" }
+"alt-f" = { command = "window-toggle-float" }
+"alt-cmd-f" = { command = "window-toggle-fullscreen" }
+"alt-q" = { command = "window-close" }
+"alt-1" = { command = "workspace-go-to 1" }
+"alt-2" = { command = "workspace-go-to 2" }
+"alt-3" = { command = "workspace-go-to 3" }
+"alt-4" = { command = "workspace-go-to 4" }
+"alt-5" = { command = "workspace-go-to 5" }
+"alt-6" = { command = "workspace-go-to 6" }
+"alt-7" = { command = "workspace-go-to 7" }
+"alt-8" = { command = "workspace-go-to 8" }
+"alt-9" = { command = "workspace-go-to 9" }
+"alt-0" = { command = "workspace-go-to 10" }
+"alt-cmd-1" = { command = "window-move-to-workspace 1" }
+"alt-cmd-2" = { command = "window-move-to-workspace 2" }
+"alt-cmd-3" = { command = "window-move-to-workspace 3" }
+"alt-cmd-4" = { command = "window-move-to-workspace 4" }
+"alt-cmd-5" = { command = "window-move-to-workspace 5" }
+"alt-cmd-6" = { command = "window-move-to-workspace 6" }
+"alt-cmd-7" = { command = "window-move-to-workspace 7" }
+"alt-cmd-8" = { command = "window-move-to-workspace 8" }
+"alt-cmd-9" = { command = "window-move-to-workspace 9" }
+"alt-cmd-0" = { command = "window-move-to-workspace 10" }
+"alt-shift-c" = { command = "config-reload" }
+"alt-return" = { command = "exec open -na Terminal" }
+"ctrl-left"  = { command = "workspace-go-to 1" }    # example of overriding a system shortcut
+# Esc switches to the ABC layout and still reaches the app (e.g. leaving insert mode in Vim).
+"escape" = { command = "input-source-select com.apple.keylayout.ABC", passthrough = true }
 
 # Rules: evaluated in order at window creation; FIRST match wins.
 # Matchers (at least one): app_id (exact bundle id), title (ICU regex, unanchored).
@@ -91,13 +98,19 @@ app_id = "com.github.wez.wezterm"
 float = false
 # border = { active_color = "#f38ba8", radius = 0 }
 
+# Apps with rounder window corners (System Settings, Finder on macOS 26) get a matching border radius.
 [[rule]]
 app_id = "com.apple.systempreferences"
 float = true
+border = { radius = 26 }
 
 [[rule]]
 app_id = "com.apple.finder"
-title = "^(Copy|Move|Connect to Server)"
+float = true
+border = { radius = 26 }
+
+[[rule]]
+app_id = "com.apple.Preview"
 float = true
 
 [[rule]]

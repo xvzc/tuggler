@@ -241,20 +241,20 @@ private final class TapContext: @unchecked Sendable {
         switch type {
         case .keyDown:
             let modifiers = FlagMapping.modifiers(fromCGEventFlagsRawValue: event.flags.rawValue)
-            let command: Command? = state.withLock { state in
-                guard state.enabled, let command = state.keymap?.match(keyCode: keyCode, modifiers: modifiers)
-                else {
+            let binding: KeyBinding? = state.withLock { state in
+                let binding = state.enabled ? state.keymap?.match(keyCode: keyCode, modifiers: modifiers) : nil
+                if let binding, !binding.passthrough {
+                    state.swallowedKeyUps.insert(keyCode)
+                } else {
                     // A passed-through keyDown owns its keyUp.
                     state.swallowedKeyUps.remove(keyCode)
-                    return nil
                 }
-                state.swallowedKeyUps.insert(keyCode)
-                return command
+                return binding
             }
-            guard let command else { return false }
+            guard let binding else { return false }
             // Autorepeat keyDowns re-run the command by design.
-            deliver?(command)
-            return true
+            deliver?(binding.command)
+            return !binding.passthrough
         case .keyUp:
             return state.withLock { $0.swallowedKeyUps.remove(keyCode) != nil }
         case .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp,

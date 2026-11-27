@@ -11,6 +11,7 @@ import TileCore
     private let overlay: OverlayPresenting
     private let border: BorderPresenting
     private let shell: ShellRunning
+    private let inputSource: InputSourceSelecting
     private let hiddenStore: HiddenStateStoring
     private let keymapSink: KeymapSink
     private let clickGuardSink: ClickGuardSink
@@ -43,7 +44,7 @@ import TileCore
 
     public init(
         windowSystem: WindowSystem, overlay: OverlayPresenting, border: BorderPresenting, shell: ShellRunning,
-        hiddenStore: HiddenStateStoring, keymapSink: KeymapSink,
+        inputSource: InputSourceSelecting, hiddenStore: HiddenStateStoring, keymapSink: KeymapSink,
         clickGuardSink: ClickGuardSink, windowDragSink: WindowDragSink, config: TileConfig,
         logger: @escaping @Sendable (LogLevel, String) -> Void
     ) {
@@ -51,6 +52,7 @@ import TileCore
         self.overlay = overlay
         self.border = border
         self.shell = shell
+        self.inputSource = inputSource
         self.hiddenStore = hiddenStore
         self.keymapSink = keymapSink
         self.clickGuardSink = clickGuardSink
@@ -206,6 +208,8 @@ import TileCore
                 if !isPaused { overlay.showPresel(rect) }
             case .exec(let command):
                 if !isPaused { shell.run(command) }
+            case .selectInputSource(let id):
+                if !isPaused { inputSource.select(id) }
             case .reloadConfig:
                 if !isPaused { onReloadRequested?() }
             }

@@ -13,5 +13,6 @@ public enum Command: Equatable, Sendable {
     case workspace(WorkspaceIndex)
     case sendToWorkspace(WorkspaceIndex, follow: Bool = false)  // follow: switch there, focus the window
     case exec(String)                              // /bin/sh -c
+    case selectInputSource(String)                 // input source or input mode ID
     case reloadConfig
 }

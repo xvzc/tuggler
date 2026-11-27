@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let border = BorderWindow()
         let (config, startupError) = loadConfig()
         let controller = WMController(
-            windowSystem: windowSystem, overlay: PreselOverlayWindow(), border: border, shell: ShellRunner(),
+            windowSystem: windowSystem, overlay: PreselOverlayWindow(), border: border, shell: ShellRunner(), inputSource: InputSourceSelector(),
             hiddenStore: HiddenStateStore(), keymapSink: eventTap,
             clickGuardSink: eventTap, windowDragSink: eventTap, config: config,
             logger: { level, message in Self.log(level, message) })

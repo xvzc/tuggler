@@ -24,10 +24,13 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         let loaded = try config(try exampleConfigContents())
 
         #expect(loaded.core.layout == ConfigReader.defaultLayout)
-        #expect(loaded.keymap.bindings.count == 48)
-        #expect(loaded.keymap.bindings[try combo("alt-h")] == .focus(.west))
-        #expect(loaded.keymap.bindings[try combo("alt-return")] == .exec("open -na Terminal"))
-        #expect(loaded.core.rules.rules.count == 5)
+        #expect(loaded.keymap.bindings.count == 49)
+        #expect(loaded.keymap.bindings[try combo("alt-h")]?.command == .focus(.west))
+        #expect(loaded.keymap.bindings[try combo("alt-return")]?.command == .exec("open -na Terminal"))
+        #expect(
+            loaded.keymap.bindings[try combo("escape")]
+                == KeyBinding(command: .selectInputSource("com.apple.keylayout.ABC"), passthrough: true))
+        #expect(loaded.core.rules.rules.count == 6)
         #expect(
             loaded.core.border
                 == BorderSettings(
@@ -123,19 +126,45 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         let result = errors(
             """
             [keys]
-            "alt-nonsense" = "movefocus west"
-            "alt-h" = "movefocus sideways"
+            "alt-nonsense" = { command = "window-focus west" }
+            "alt-h" = { command = "window-focus sideways" }
             "alt-j" = 5
             """)
-        #expect(result.map(\.path) == ["keys.alt-h", "keys.alt-j", "keys.alt-nonsense"])
+        #expect(result.map(\.path) == ["keys.alt-h.command", "keys.alt-j", "keys.alt-nonsense"])
+    }
+
+    @Test func bindingsArePassedThroughOnlyWhenAsked() throws {
+        let loaded = try config(
+            """
+            [keys]
+            "alt-h" = { command = "window-focus west" }
+            "ctrl-space" = { command = "input-source-select com.apple.keylayout.ABC", passthrough = true }
+            """)
+        #expect(loaded.keymap.bindings[try combo("alt-h")] == KeyBinding(command: .focus(.west)))
+        #expect(
+            loaded.keymap.bindings[try combo("ctrl-space")]
+                == KeyBinding(command: .selectInputSource("com.apple.keylayout.ABC"), passthrough: true))
+    }
+
+    @Test func bindingTablesAreValidated() {
+        let result = errors(
+            """
+            [keys]
+            "alt-a" = "window-focus west"
+            "alt-b" = { passthrough = true }
+            "alt-c" = { command = "layout-balance", passthrough = "yes" }
+            "alt-d" = { command = "layout-balance", consume = true }
+            """)
+        #expect(result.map(\.path) == ["keys.alt-a", "keys.alt-b.command", "keys.alt-c.passthrough", "keys.alt-d.consume"])
+        #expect(result.first?.message == "expected a table: { command = \"window-focus west\" }")
     }
 
     @Test func duplicateKeyCombosAreRejectedRegardlessOfModifierOrder() {
         let result = errors(
             """
             [keys]
-            "alt-shift-h" = "movefocus west"
-            "shift-alt-h" = "movefocus east"
+            "alt-shift-h" = { command = "window-focus west" }
+            "shift-alt-h" = { command = "window-focus east" }
             """)
         #expect(result.count == 1)
         #expect(result.first?.path == "keys.shift-alt-h")
@@ -180,11 +209,11 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             [layout]
             split_ratio = 2
             [keys]
-            "alt-h" = "bad"
+            "alt-h" = { command = "bad" }
             [[rule]]
             float = true
             """)
-        #expect(result.map(\.path) == ["layout.split_ratio", "keys.alt-h", "rule[0]"])
+        #expect(result.map(\.path) == ["layout.split_ratio", "keys.alt-h.command", "rule[0]"])
     }
 
     @Test func syntaxErrorIsReportedWithLineNumber() {
@@ -405,7 +434,7 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             workspaces = []
 
             [keys]
-            "alt-1" = "workspace 1"
+            "alt-1" = { command = "workspace-go-to 1" }
             """)
         #expect(result.map(\.path) == ["workspaces"])
     }
@@ -416,11 +445,11 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             workspaces = ["I"]
 
             [keys]
-            "alt-1" = "workspace 1"
-            "alt-2" = "workspace 2"
-            "alt-cmd-1" = "movetoworkspace 1"
-            "alt-cmd-3" = "movetoworkspace 3"
-            "alt-shift-4" = "movetoworkspace 4 focus"
+            "alt-1" = { command = "workspace-go-to 1" }
+            "alt-2" = { command = "workspace-go-to 2" }
+            "alt-cmd-1" = { command = "window-move-to-workspace 1" }
+            "alt-cmd-3" = { command = "window-move-to-workspace 3" }
+            "alt-shift-4" = { command = "window-move-to-workspace 4 follow" }
             """)
         #expect(result.map(\.path) == ["keys.alt-2", "keys.alt-cmd-3", "keys.alt-shift-4"])
         #expect(result.map(\.message) == [
@@ -452,7 +481,7 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             workspaces = [""]
 
             [keys]
-            "alt-1" = "workspace 1"
+            "alt-1" = { command = "workspace-go-to 1" }
             """)
         #expect(result.map(\.path) == ["workspaces[0]"])
     }
@@ -463,16 +492,16 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
             workspaces = ["main", "web"]
 
             [keys]
-            "alt-2" = "workspace 2"
-            "alt-cmd-2" = "movetoworkspace 2 focus"
+            "alt-2" = { command = "workspace-go-to 2" }
+            "alt-cmd-2" = { command = "window-move-to-workspace 2 follow" }
 
             [[rule]]
             app_id = "com.tinyspeck.slackmacgap"
             workspace = 2
             """)
         #expect(loaded.workspaceNames == [try ws(1): "main", try ws(2): "web"])
-        #expect(loaded.keymap.bindings[try combo("alt-2")] == .workspace(try ws(2)))
-        #expect(loaded.keymap.bindings[try combo("alt-cmd-2")] == .sendToWorkspace(try ws(2), follow: true))
+        #expect(loaded.keymap.bindings[try combo("alt-2")]?.command == .workspace(try ws(2)))
+        #expect(loaded.keymap.bindings[try combo("alt-cmd-2")]?.command == .sendToWorkspace(try ws(2), follow: true))
         #expect(loaded.core.rules.rules.first?.workspace == (try ws(2)))
     }
 }

@@ -49,6 +49,7 @@ public enum Effect: Equatable, Sendable {
     case focusNone  // no managed window should have focus; make tile itself frontmost
     case preselPreview(Rect?)
     case exec(String)
+    case selectInputSource(String)
     case persistHidden([HiddenWindowRecord])
     case reloadConfig
     case log(level: LogLevel, String)
@@ -157,6 +158,7 @@ public struct WMCore: Sendable {
         case .workspace(let index): switchWorkspace(to: index, emitFocus: true)
         case .sendToWorkspace(let index, let follow): send(to: index, follow: follow)
         case .exec(let command): [.exec(command)]
+        case .selectInputSource(let id): [.selectInputSource(id)]
         case .reloadConfig: [.reloadConfig]
         case .focus(let direction): focusNeighbor(direction)
         case .swap(let direction): swapWithNeighbor(direction)
