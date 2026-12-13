@@ -9,7 +9,6 @@ extension WMCore {
             state.workspaces[index] != nil
         else { return [] }
         state.monitors[monitorID]?.activeWorkspace = index
-        focusHold = nil
         openedInBackground = openedInBackground.filter { state.windows[$0]?.workspace != index }
         var effects = reconcile()
         let target = focusCandidate(in: index)
@@ -24,7 +23,6 @@ extension WMCore {
     /// keystrokes cannot reach a window parked on another workspace.
     mutating func holdEmptyWorkspace() -> Effect {
         state.focused = nil
-        focusHold = FocusHold()
         return .focusNone
     }
 

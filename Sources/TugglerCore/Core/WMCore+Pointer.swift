@@ -186,7 +186,6 @@ extension WMCore {
         let origin = window.lastObserved.origin
         pointer.move = WindowMove(
             window: id, grab: Point(x: point.x - origin.x, y: point.y - origin.y), size: window.lastObserved.size)
-        focusHold = nil
         focusChanged(to: id)
         return [.focus(id)]
     }

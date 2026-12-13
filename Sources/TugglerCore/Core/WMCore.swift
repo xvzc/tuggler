@@ -55,12 +55,6 @@ public enum Effect: Equatable, Sendable {
     case log(level: LogLevel, String)
 }
 
-/// What `windowFocused` remembers while it refuses focus that would leave the active workspace.
-struct FocusHold: Sendable {
-    /// The app of the last refused window. A focus report for another app is the user's own choice.
-    var refusedPID: ProcessID?
-}
-
 public struct WMCore: Sendable {
     /// Layout targets closer than this to the last request are not written again.
     static let layoutTolerance = 0.5
@@ -92,11 +86,6 @@ public struct WMCore: Sendable {
     var openedInBackground: Set<WindowID> = []
     /// Windows whose clamped park was already logged; apps clamp the same way on every park.
     var clampLogged: Set<WindowID> = []
-    /// Set when tuggler picks the focus itself because the focused window vanished or the active workspace was
-    /// left empty. It makes `windowFocused` refuse the one stray activation macOS makes after the frontmost
-    /// app quits (see `FocusHold`). Cleared by any command, a workspace switch, and focus reports that show
-    /// the user is somewhere else, including the picked window's own focus report.
-    var focusHold: FocusHold?
     /// The left mouse button and the window resize or move it drives.
     var pointer = PointerState()
 
@@ -153,7 +142,6 @@ public struct WMCore: Sendable {
     }
 
     public mutating func perform(_ command: Command) -> [Effect] {
-        focusHold = nil
         return switch command {
         case .workspace(let index): switchWorkspace(to: index, emitFocus: true)
         case .sendToWorkspace(let index, let follow): send(to: index, follow: follow)
