@@ -83,8 +83,11 @@ apart from those of a release. It must be signed with a stable identity, not ad 
 macOS ties the permissions to the signing certificate, and an ad hoc signature changes
 on every build.
 
-Releases are built by the [release workflow](.github/workflows/release.yml) when a tag
-such as `v0.1.0` is pushed.
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+PR titles follow [Conventional Commits](https://www.conventionalcommits.org/), and PRs are
+squash-merged. release-please keeps a release PR open with the next version and changelog;
+merging it publishes the release, and the [release workflow](.github/workflows/release.yml)
+attaches the signed app.
 
 ## License
 

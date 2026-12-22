@@ -1,29 +1,69 @@
 name: Release
 
-# Pushing a tag such as v0.1.0 builds a universal tuggler.app signed with the release certificate and
-# publishes it as a GitHub release. The app is not notarized.
+# On each push to main, release-please opens or updates a release PR from the Conventional Commits
+# since the last release. Merging that PR tags the release and creates it on GitHub; the publish job
+# then builds a universal tuggler.app signed with the release certificate and attaches it. The app is
+# not notarized. Running the workflow by hand with an existing tag rebuilds and re-attaches its files.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Existing release tag to rebuild and re-upload, such as v0.1.0
+        required: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: macos-26
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: rp
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: .github/release-please-config.json
+          manifest-file: .manifest.json
 
+  publish:
+    needs: release-please
+    if: >-
+      !cancelled() && (needs.release-please.outputs.release_created == 'true'
+      || github.event_name == 'workflow_dispatch')
+    runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ needs.release-please.outputs.tag_name || inputs.tag_name }}
+    steps:
       - name: Read the version from the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::tag '$GITHUB_REF_NAME' is not v<major>.<minor>.<patch>[-<pre-release>]"
+          VERSION="${TAG_NAME#v}"
+          if [[ "$TAG_NAME" != v* || ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::tag '$TAG_NAME' is not v<major>.<minor>.<patch>[-<pre-release>]"
             exit 1
           fi
+          gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "KEYCHAIN=$RUNNER_TEMP/release-signing.keychain-db" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG_NAME }}
 
       - name: Test
         run: ./scripts/test.sh
@@ -63,15 +103,13 @@ jobs:
           TUGGLER_SIGN_IDENTITY: tuggler-release
         run: TUGGLER_VERSION="$VERSION" TUGGLER_BUILD="$GITHUB_RUN_NUMBER" ./scripts/bundle.sh --universal --zip
 
-      - name: Publish the release
+      - name: Attach the files to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FLAGS=()
-          if [[ "$VERSION" == *-* ]]; then FLAGS+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/tuggler-$VERSION.zip" "dist/tuggler-$VERSION.zip.sha256" \
-            --title "tuggler $VERSION" --generate-notes --verify-tag ${FLAGS[@]+"${FLAGS[@]}"}
+          gh release upload "$TAG_NAME" \
+            "dist/tuggler-$VERSION.zip" "dist/tuggler-$VERSION.zip.sha256" --clobber
+          gh release edit "$TAG_NAME" --title "tuggler $VERSION"
 
       - name: Remove the signing keychain
         if: always()

@@ -1,0 +1,38 @@
+name: Lint PR
+
+# release-please reads Conventional Commits from main. PRs are squash-merged, so the PR title becomes
+# the commit on main; the commits in the PR are checked too. The rules match the local commit-msg
+# hook: commitlint 20.5.3 with @commitlint/config-conventional.
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  commitlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Install commitlint
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts \
+            @commitlint/cli@20.5.3 @commitlint/config-conventional@20.5.3
+
+      - name: Lint the PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | npx --no-install commitlint --extends @commitlint/config-conventional --verbose
+
+      - name: Lint the commits in the PR
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          npx --no-install commitlint --extends @commitlint/config-conventional \
+            --from "$BASE_SHA" --to "$HEAD_SHA" --verbose

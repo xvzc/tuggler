@@ -23,3 +23,14 @@ jobs:
         run: ./scripts/test.sh
       - name: Build with warnings as errors
         run: swift build -Xswiftc -warnings-as-errors
+
+  # The release builds each arch separately (scripts/bundle.sh --universal); signing needs the
+  # release secrets, so this only checks that both release slices compile.
+  release-build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build arm64
+        run: swift build -c release --product tuggler --arch arm64
+      - name: Build x86_64
+        run: swift build -c release --product tuggler --arch x86_64
