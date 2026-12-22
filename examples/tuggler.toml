@@ -29,6 +29,8 @@ duration = 250                  # milliseconds, > 0 and <= 1000
 
 # Each binding is a table. `command` is required; `passthrough = true` also delivers the key to the
 # focused app (default false: tuggler takes the key).
+# `window-toggle-float [<width> <height>]`: with a size (each a share of the visible frame, 0.1–1.0),
+# a tiled window floats at that size, centred; without one it floats where it was tiled.
 # `input-source-select <id>` switches to an enabled keyboard input source: a layout is
 # com.apple.keylayout.<name> (e.g. com.apple.keylayout.ABC); an input mode is listed as "Input Mode" by
 # `defaults read com.apple.HIToolbox AppleEnabledInputSources` (e.g. com.apple.inputmethod.Korean.2SetKorean).
@@ -56,6 +58,7 @@ duration = 250                  # milliseconds, > 0 and <= 1000
 "alt-y" = { command = "layout-flip vertical" }
 "alt-b" = { command = "layout-balance" }
 "alt-f" = { command = "window-toggle-float" }
+"alt-shift-f" = { command = "window-toggle-float 0.6 0.7" }
 "alt-cmd-f" = { command = "window-toggle-fullscreen" }
 "alt-q" = { command = "window-close" }
 "alt-1" = { command = "workspace-go-to 1" }

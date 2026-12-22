@@ -7,7 +7,7 @@ public enum Command: Equatable, Sendable {
     case rotate(Rotation)
     case flip(FlipAxis)
     case balance
-    case toggleFloat
+    case toggleFloat(size: Size?)                 // size: share of the visible frame, 0.1...1.0; centred
     case toggleFullscreen
     case close                                     // presses the focused window's close button
     case workspace(WorkspaceIndex)
