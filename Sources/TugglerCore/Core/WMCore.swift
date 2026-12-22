@@ -156,7 +156,7 @@ public struct WMCore: Sendable {
         case .rotate(let rotation): transformActiveTree { $0.rotate(rotation) }
         case .flip(let axis): transformActiveTree { $0.flip(axis) }
         case .balance: transformActiveTree { $0.balance() }
-        case .toggleFloat: toggleFloat()
+        case .toggleFloat(let size): toggleFloat(size: size)
         case .toggleFullscreen: toggleFullscreen()
         case .close: state.focused.flatMap { state.windows[$0] != nil ? [.close($0)] : nil } ?? []
         }

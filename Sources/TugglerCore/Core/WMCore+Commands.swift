@@ -50,9 +50,10 @@ extension WMCore {
         return reconcile()
     }
 
-    /// Tiled → floating keeps the window where its leaf put it; floating → tiled re-inserts it with the
-    /// normal policy, honouring the presel.
-    mutating func toggleFloat() -> [Effect] {
+    /// Tiled → floating keeps the window where its leaf put it, or with `size` (shares of the visible
+    /// frame) centres it in the visible frame at that size; floating → tiled re-inserts it with the
+    /// normal policy, honouring the presel, and ignores `size`.
+    mutating func toggleFloat(size: Size?) -> [Effect] {
         guard let id = activeFocused, let window = state.windows[id], let monitor = state.managedMonitor?.monitor
         else { return [] }
         switch window.mode {
@@ -62,9 +63,17 @@ extension WMCore {
             removeFromTree(id)
             state.workspaces[window.workspace]?.floating.append(id)
             state.windows[id]?.mode = .floating
-            state.windows[id]?.floatingFrame = UnitRect(frame, in: monitor.frame)
-            // The window already sits at its leaf frame, so it needs no write, unless it is WM-fullscreen.
-            if !window.isWMFullscreen { state.windows[id]?.lastRequested = frame }
+            if let size {
+                let visible = monitor.visibleFrame
+                let width = visible.width * size.width, height = visible.height * size.height
+                let centred = Rect(
+                    x: visible.midX - width / 2, y: visible.midY - height / 2, width: width, height: height)
+                state.windows[id]?.floatingFrame = UnitRect(centred, in: monitor.frame)
+            } else {
+                state.windows[id]?.floatingFrame = UnitRect(frame, in: monitor.frame)
+                // The window already sits at its leaf frame, so it needs no write, unless it is WM-fullscreen.
+                if !window.isWMFullscreen { state.windows[id]?.lastRequested = frame }
+            }
         case .floating:
             state.workspaces[window.workspace]?.floating.removeAll { $0 == id }
             state.windows[id]?.mode = .tiled

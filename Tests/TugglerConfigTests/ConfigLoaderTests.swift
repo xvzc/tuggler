@@ -24,7 +24,10 @@ private func combo(_ s: String) throws -> KeyCombo { try KeyComboParser.parse(s)
         let loaded = try config(try exampleConfigContents())
 
         #expect(loaded.core.layout == ConfigReader.defaultLayout)
-        #expect(loaded.keymap.bindings.count == 49)
+        #expect(loaded.keymap.bindings.count == 50)
+        #expect(
+            loaded.keymap.bindings[try combo("alt-shift-f")]?.command
+                == .toggleFloat(size: Size(width: 0.6, height: 0.7)))
         #expect(loaded.keymap.bindings[try combo("alt-h")]?.command == .focus(.west))
         #expect(loaded.keymap.bindings[try combo("alt-return")]?.command == .exec("open -na Terminal"))
         #expect(

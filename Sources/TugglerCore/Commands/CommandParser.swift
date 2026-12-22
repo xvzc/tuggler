@@ -76,8 +76,15 @@ public enum CommandParser {
             try requireArgCount(0...0, usage: "window-preselect-cancel")
             return .preselCancel
         case "window-toggle-float":
-            try requireArgCount(0...0, usage: "window-toggle-float")
-            return .toggleFloat
+            try requireArgCount(0...2, usage: "window-toggle-float [<width> <height>]")
+            guard args.count != 1 else { throw fail("usage: window-toggle-float [<width> <height>]") }
+            guard args.count == 2 else { return .toggleFloat(size: nil) }
+            let width = try finiteNumber(args[0], what: "width")
+            let height = try finiteNumber(args[1], what: "height")
+            guard (0.1...1.0).contains(width), (0.1...1.0).contains(height) else {
+                throw fail("window-toggle-float width and height must be within 0.1...1.0")
+            }
+            return .toggleFloat(size: Size(width: width, height: height))
         case "window-toggle-fullscreen":
             try requireArgCount(0...0, usage: "window-toggle-fullscreen")
             return .toggleFullscreen

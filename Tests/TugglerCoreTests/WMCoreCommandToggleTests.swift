@@ -67,7 +67,7 @@ import Testing
 
     @Test func toggleFloatKeepsFrameAndRetilesTheRest() {
         var core = Fixture.threeWindows(focused: 1)
-        let effects = core.perform(.toggleFloat)
+        let effects = core.perform(.toggleFloat(size: nil))
         #expect(effects.setFrames == [3: Fixture.left])
         #expect(effects.focused == [1])
         let window = core.state.windows[1]
@@ -77,10 +77,31 @@ import Testing
         #expect(core.state.workspaces[Fixture.ws1]?.tree.contains(1) == false)
     }
 
+    @Test func toggleFloatWithSizeCentresItInTheVisibleFrame() {
+        var core = Fixture.threeWindows(focused: 1)
+        let effects = core.perform(.toggleFloat(size: Size(width: 0.5, height: 0.4)))
+        let centred = Rect(x: 360, y: 287.5, width: 720, height: 350)
+        #expect(effects.setFrames == [1: centred, 3: Fixture.left])
+        #expect(effects.focused == [1])
+        #expect(core.state.windows[1]?.mode == .floating)
+        #expect(core.state.windows[1]?.floatingFrame?.denormalized(in: Fixture.frame) == centred)
+    }
+
+    @Test func toggleFloatWithSizeIgnoresTheSizeWhenTiling() {
+        var core = Fixture.threeWindows(focused: 1)
+        let size = Size(width: 0.5, height: 0.4)
+        _ = core.settle(core.perform(.toggleFloat(size: size)))
+        let effects = core.perform(.toggleFloat(size: size))
+        #expect(core.state.windows[1]?.mode == .tiled)
+        #expect(core.state.workspaces[Fixture.ws1]?.tree.leaves.count == 3)
+        #expect(effects.setFrames[1] != nil)
+        #expect(effects.setFrames[1]?.size != Size(width: 720, height: 350))
+    }
+
     @Test func toggleFloatAndBackKeepsWindowCount() {
         var core = Fixture.threeWindows(focused: 1)
-        _ = core.settle(core.perform(.toggleFloat))
-        let effects = core.perform(.toggleFloat)
+        _ = core.settle(core.perform(.toggleFloat(size: nil)))
+        let effects = core.perform(.toggleFloat(size: nil))
         #expect(effects.focused == [1])
         #expect(core.state.windows.count == 3)
         #expect(core.state.windows[1]?.mode == .tiled)
@@ -94,7 +115,7 @@ import Testing
         _ = core.settle(core.handle(.windowCreated(Fixture.window(4, traits: Fixture.dialog))))
         _ = core.perform(.presel(.north, ratio: nil))
         _ = core.handle(.windowFocused(4))
-        let effects = core.perform(.toggleFloat)
+        let effects = core.perform(.toggleFloat(size: nil))
         #expect(
             effects.setFrames == [
                 4: Rect(x: 720, y: 25, width: 720, height: 438), 2: Rect(x: 720, y: 463, width: 720, height: 437),
@@ -131,7 +152,7 @@ import Testing
     @Test func togglesWithoutFocusedWindowDoNothing() {
         var core = Fixture.threeWindows()
         _ = core.handle(.windowFocused(nil))
-        #expect(core.perform(.toggleFloat).isEmpty)
+        #expect(core.perform(.toggleFloat(size: nil)).isEmpty)
         #expect(core.perform(.toggleFullscreen).isEmpty)
         #expect(core.perform(.presel(.east, ratio: nil)).isEmpty)
     }
