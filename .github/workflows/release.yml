@@ -42,10 +42,12 @@ jobs:
     if: >-
       !cancelled() && (needs.release-please.outputs.release_created == 'true'
       || github.event_name == 'workflow_dispatch')
-    runs-on: macos-26
+    runs-on: macos-15
     permissions:
       contents: write
     env:
+      # Xcode 26.3 (Swift 6.2) instead of the image's default Xcode 16.4 (Swift 6.1).
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       TAG_NAME: ${{ needs.release-please.outputs.tag_name || inputs.tag_name }}
     steps:
       - name: Read the version from the tag
@@ -64,6 +66,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.TAG_NAME }}
+
+      - name: Show toolchain
+        run: swift --version
 
       - name: Test
         run: ./scripts/test.sh
