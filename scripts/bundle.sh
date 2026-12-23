@@ -12,14 +12,15 @@
 #   TUGGLER_SIGN_IDENTITY   keychain code-signing identity (default tuggler-dev; create it with
 #                           scripts/make-signing-cert.sh). Ad-hoc signing ('-') is refused because
 #                           it changes the designated requirement on every build and resets TCC grants.
-#   TUGGLER_VERSION         CFBundleShortVersionString and the zip's name (default 0.1.0)
+#   TUGGLER_VERSION         CFBundleShortVersionString and the zip's name (default: version.txt,
+#                           which release-please updates on each release)
 #   TUGGLER_BUILD           CFBundleVersion (default 1)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BUNDLE_ID="${TUGGLER_BUNDLE_ID:-io.github.xvzc.tuggler.dev}"
 IDENTITY="${TUGGLER_SIGN_IDENTITY:-tuggler-dev}"
-VERSION="${TUGGLER_VERSION:-0.1.0}"
+VERSION="${TUGGLER_VERSION:-$(<version.txt)}"
 BUILD="${TUGGLER_BUILD:-1}"
 COPYRIGHT="${TUGGLER_COPYRIGHT:-Copyright (c) tuggler contributors}"
 
